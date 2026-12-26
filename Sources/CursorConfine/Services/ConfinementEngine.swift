@@ -49,18 +49,18 @@ final class ConfinementEngine {
     private var runLoopSource: CFRunLoopSource?
 
     // The mouse event types we observe. Keys are never trapped.
-    private static let eventsOfInterest: CGEventMask =
-        (1 << CGEventType.mouseMoved.rawValue) |
-        (1 << CGEventType.leftMouseDragged.rawValue) |
-        (1 << CGEventType.rightMouseDragged.rawValue) |
-        (1 << CGEventType.otherMouseDragged.rawValue) |
-        (1 << CGEventType.leftMouseDown.rawValue) |
-        (1 << CGEventType.rightMouseDown.rawValue) |
-        (1 << CGEventType.otherMouseDown.rawValue) |
-        (1 << CGEventType.leftMouseUp.rawValue) |
-        (1 << CGEventType.rightMouseUp.rawValue) |
-        (1 << CGEventType.otherMouseUp.rawValue) |
-        (1 << CGEventType.keyDown.rawValue)
+    private static let eventsOfInterest: CGEventMask = {
+        let types: [CGEventType] = [
+            .mouseMoved,
+            .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+            .leftMouseDown, .rightMouseDown, .otherMouseDown,
+            .leftMouseUp, .rightMouseUp, .otherMouseUp,
+            .keyDown
+        ]
+        return types.reduce(CGEventMask(0)) { mask, type in
+            mask | (CGEventMask(1) << type.rawValue)
+        }
+    }()
 
     private struct MouseButtons: OptionSet {
         let rawValue: UInt8
