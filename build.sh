@@ -15,6 +15,7 @@ swift build -c "$CONFIG" --arch arm64
 BIN_PATH=$(swift build -c "$CONFIG" --arch arm64 --show-bin-path)
 
 echo "==> Building app icon Asset Catalog (light / dark / tinted)"
+mkdir -p "$BUILD_DIR"
 ./build_icon.sh > "$BUILD_DIR/icon_build.log" 2>&1 || {
     echo "Icon build failed — see $BUILD_DIR/icon_build.log"
     tail -20 "$BUILD_DIR/icon_build.log"
