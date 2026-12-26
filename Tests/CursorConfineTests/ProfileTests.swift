@@ -44,6 +44,57 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(target.mode, .focusedWindow)
     }
 
+    func testLeagueWaitsForItsOwnGameWindowInsteadOfFollowingOtherApps() {
+        let gameID = WindowSelection.leagueGameBundleIdentifier
+        let p = Profile(name: "League", bundleIdentifier: gameID,
+                        appName: "League of Legends", mode: .window)
+        let lobby = makeWindow(bundle: "com.riotgames.LeagueofLegends.LeagueClientUx",
+                               app: "League of Legends", title: "League of Legends")
+        let target = p.toTarget(matching: [lobby])
+        XCTAssertEqual(target.mode, .window)
+        XCTAssertEqual(target.windowSelection?.bundleIdentifier, gameID)
+        XCTAssertEqual(target.windowSelection?.matchScore(against: lobby), 0)
+
+        let game = makeWindow(bundle: gameID, app: "League of Legends",
+                              title: "League of Legends (TM) Client", id: 8)
+        XCTAssertTrue((target.windowSelection?.matchScore(against: game) ?? 0) > 0)
+    }
+
+    func testLeagueConfinementSurvivesWindowFocusChangesButReleasesForOtherApps() {
+        let gameID = WindowSelection.leagueGameBundleIdentifier
+        let game = makeWindow(bundle: gameID, app: "League of Legends",
+                              title: "League of Legends (TM) Client", id: 7)
+        let selection = WindowSelection(from: game)
+
+        XCTAssertTrue(selection.isFocused(target: game, frontmostBundleID: gameID,
+                                          frontmostPID: game.pid, frontmostWindowID: 8))
+        XCTAssertTrue(selection.isFocused(target: game, frontmostBundleID: gameID,
+                                          frontmostPID: game.pid, frontmostWindowID: nil))
+        XCTAssertFalse(selection.isFocused(target: game, frontmostBundleID: "com.google.Chrome",
+                                           frontmostPID: 456, frontmostWindowID: 8))
+        XCTAssertFalse(selection.isFocused(target: game,
+                                           frontmostBundleID: "com.riotgames.LeagueofLegends.LeagueClientUx",
+                                           frontmostPID: 123, frontmostWindowID: 9))
+        XCTAssertFalse(selection.isFocused(target: game, frontmostBundleID: nil,
+                                           frontmostPID: nil, frontmostWindowID: nil))
+        let lobby = makeWindow(bundle: "com.riotgames.LeagueofLegends.LeagueClientUx",
+                               app: "League of Legends", title: "Lobby", id: 9)
+        XCTAssertFalse(selection.isFocused(target: lobby, frontmostBundleID: gameID,
+                                           frontmostPID: game.pid, frontmostWindowID: 9))
+    }
+
+    func testOtherAppsKeepExactWindowFocusGate() {
+        let appID = "com.example.editor"
+        let window = makeWindow(bundle: appID, app: "Editor", title: "Document", id: 10)
+        let selection = WindowSelection(from: window)
+        XCTAssertTrue(selection.isFocused(target: window, frontmostBundleID: appID,
+                                          frontmostPID: window.pid, frontmostWindowID: 10))
+        XCTAssertFalse(selection.isFocused(target: window, frontmostBundleID: appID,
+                                           frontmostPID: window.pid, frontmostWindowID: 11))
+        XCTAssertFalse(selection.isFocused(target: window, frontmostBundleID: "com.example.other",
+                                           frontmostPID: 456, frontmostWindowID: 10))
+    }
+
     func testRectangleProfileCarriesRectangle() {
         let saved = SavedRect(x: 10, y: 20, width: 800, height: 600)
         let p = Profile(name: "Rect", bundleIdentifier: "com.x", appName: "X",

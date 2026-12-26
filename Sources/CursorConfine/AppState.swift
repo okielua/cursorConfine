@@ -404,8 +404,10 @@ final class AppState {
                 return false
             }
             trackedWindowID = target.id
-            return focusMonitor.frontmostPID == target.pid &&
-                   focusMonitor.frontmostWindowID == target.id
+            return sel.isFocused(target: target,
+                                 frontmostBundleID: focusMonitor.frontmostBundleID,
+                                 frontmostPID: focusMonitor.frontmostPID,
+                                 frontmostWindowID: focusMonitor.frontmostWindowID)
         case .focusedWindow:
             return focusMonitor.frontmostWindowID != nil
         default:

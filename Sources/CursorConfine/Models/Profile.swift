@@ -51,6 +51,15 @@ struct Profile: Codable, Identifiable, Equatable, Hashable, Sendable {
             if let picked {
                 return ConfinementTarget(mode: .window, windowSelection: WindowSelection(from: picked))
             }
+            // A League game can be frontmost before its match window is
+            // enumerated. Wait for that window instead of arming a global
+            // active-window target that would follow Chrome after Alt-Tab.
+            if bundleIdentifier == WindowSelection.leagueGameBundleIdentifier {
+                let selection = WindowSelection(bundleIdentifier: bundleIdentifier,
+                                                appName: appName,
+                                                windowTitle: windowTitleHint)
+                return ConfinementTarget(mode: .window, windowSelection: selection)
+            }
             return ConfinementTarget(mode: .focusedWindow)
         case .focusedWindow:
             return ConfinementTarget(mode: .focusedWindow)

@@ -42,8 +42,28 @@ struct WindowSelection: Codable, Equatable, Hashable, Sendable {
         self.windowTitle = windowTitle
     }
 
+    static let leagueGameBundleIdentifier = "com.riotgames.LeagueofLegends.GameClient"
+
+    /// League can change its visually topmost window on an in-game click while
+    /// its GameClient application remains frontmost. Only this game uses an
+    /// application-level focus gate; other apps retain exact window focus.
+    func isFocused(target: WindowInfo, frontmostBundleID: String?,
+                   frontmostPID: pid_t?, frontmostWindowID: CGWindowID?) -> Bool {
+        if bundleIdentifier == Self.leagueGameBundleIdentifier {
+            return target.bundleIdentifier == Self.leagueGameBundleIdentifier &&
+                   frontmostBundleID == Self.leagueGameBundleIdentifier
+        }
+        return frontmostPID == target.pid && frontmostWindowID == target.id
+    }
+
     /// Score how well a candidate window matches this selection. Higher = better; 0 = no match.
     func matchScore(against w: WindowInfo) -> Int {
+        // Never re-resolve the League game to its lobby/client or another app
+        // just because the owner names happen to match.
+        if bundleIdentifier == Self.leagueGameBundleIdentifier,
+           w.bundleIdentifier != Self.leagueGameBundleIdentifier {
+            return 0
+        }
         var score = 0
         if let bid = bundleIdentifier, let wbid = w.bundleIdentifier, bid == wbid {
             score += 100
