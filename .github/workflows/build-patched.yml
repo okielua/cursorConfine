@@ -1,0 +1,32 @@
+name: Build patched CursorConfine
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Swift regression tests
+        run: swift test
+      - name: Build Apple Silicon app and package
+        run: bash release.sh
+      - name: Verify the app signature and archive
+        run: |
+          codesign --verify --deep --strict --verbose=2 build/CursorConfine.app
+          lipo -archs build/CursorConfine.app/Contents/MacOS/CursorConfine | grep -qw arm64
+          unzip -t dist/CursorConfine-1.0.2-arm64.zip
+          mv dist/CursorConfine-1.0.2-arm64.zip dist/CursorConfine-1.0.2-LeagueFix-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CursorConfine-1.0.2-LeagueFix-arm64
+          path: dist/CursorConfine-1.0.2-LeagueFix-arm64.zip
+          if-no-files-found: error
+          retention-days: 30
