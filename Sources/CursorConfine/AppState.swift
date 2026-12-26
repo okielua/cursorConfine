@@ -59,6 +59,8 @@ final class AppState {
     private(set) var clickShieldRect: CGRect?
 
     private var clickShieldSuspendedUntilTargetFocus = false
+    private var leagueProfileScope = LeagueProfileScope()
+    private var leagueSwitchRecoveryTask: Task<Void, Never>?
 
     /// Bound to the UI to show why we're not engaging right now.
     private(set) var engagementStatus: String = "Idle"
@@ -100,6 +102,7 @@ final class AppState {
     // MARK: - Bootstrap
 
     func bootstrap() {
+        Log.engine.info("League profile scope fix v2")
         appIconAppearance.start()
 
         permissions.startMonitoring()
@@ -188,6 +191,8 @@ final class AppState {
     }
 
     func disarm() {
+        leagueProfileScope.reset()
+        leagueSwitchRecoveryTask?.cancel()
         isArmed = false
         engine.disengage()
         overlayRect = nil
@@ -208,6 +213,8 @@ final class AppState {
     /// released until the user re-arms. Distinct from disarm so a future "hold
     /// to re-arm" feature can be layered on top.
     func panicRelease() {
+        leagueProfileScope.reset()
+        leagueSwitchRecoveryTask?.cancel()
         isPanicReleased = true
         isArmed = false
         engine.disengage()
@@ -268,8 +275,21 @@ final class AppState {
     private func handleFocusChange() {
         // Profile autoactivation: when the frontmost app changes, see if a
         // profile for that bundle ID is armed.
+        leagueProfileScope.observeFocus(focusMonitor.frontmostBundleID)
         if let bundle = focusMonitor.frontmostBundleID,
            let profile = profileStore.profile(for: bundle) {
+            if profile.usesLeagueGameWindow {
+                leagueProfileScope.activate()
+                // A window-list notification can arrive before the app switch
+                // completes; do not re-arm while the switch is in progress.
+                if leagueProfileScope.isSwitchSuspended {
+                    recomputeEngagement(reason: "League app switch in progress")
+                    return
+                }
+            } else {
+                leagueProfileScope.reset()
+                leagueSwitchRecoveryTask?.cancel()
+            }
             let windows = windowService.enumerate()
             let target = profile.toTarget(matching: windows)
             if target != currentTarget {
@@ -332,6 +352,17 @@ final class AppState {
             return
         }
 
+        // An automatic League profile owns its confinement independently of
+        // the general Home mode. Never clamp (or shield) a fallback window.
+        if leagueProfileScope.isActive &&
+            (leagueProfileScope.isSwitchSuspended || !leagueProfileScope.accepts(currentTarget)) {
+            engine.disengage()
+            overlayRect = nil
+            clearClickShield()
+            engagementStatus = "Standby (League profile)"
+            return
+        }
+
         guard let resolvedRect = resolveTargetRect() else {
             engine.disengage()
             overlayRect = nil
@@ -386,6 +417,29 @@ final class AppState {
     private func suspendClickShieldForIntentionalSwitch() {
         clickShieldSuspendedUntilTargetFocus = true
         clearClickShield()
+        guard leagueProfileScope.isActive else { return }
+
+        leagueProfileScope.beginIntentionalSwitch(frontmostBundleID: focusMonitor.frontmostBundleID)
+        engine.disengage()
+        overlayRect = nil
+        engagementStatus = "Standby (League app switch)"
+        // If a switch is cancelled without leaving League, recover once the
+        // switch modifier has been released and focus is still on the game.
+        leagueSwitchRecoveryTask?.cancel()
+        leagueSwitchRecoveryTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(700)) }
+                catch { return }
+                guard let self, self.leagueProfileScope.phase == .switchingAway else { return }
+                let flags = CGEventSource.flagsState(.combinedSessionState)
+                if flags.contains(.maskCommand) || flags.contains(.maskAlternate) { continue }
+                let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                self.leagueProfileScope.observeFocus(bundle)
+                self.leagueProfileScope.recoverCancelledSwitch(frontmostBundleID: bundle)
+                self.recomputeEngagement(reason: "League app switch settled")
+                return
+            }
+        }
     }
 
     private var requiresFocusGate: Bool {
@@ -396,6 +450,10 @@ final class AppState {
     }
 
     private func focusIsOnTarget() -> Bool {
+        if leagueProfileScope.isActive &&
+            !leagueProfileScope.canClamp(target: currentTarget, frontmostBundleID: focusMonitor.frontmostBundleID) {
+            return false
+        }
         switch currentTarget.mode {
         case .window:
             guard let sel = currentTarget.windowSelection else { return false }

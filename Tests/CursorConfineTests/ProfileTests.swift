@@ -95,6 +95,63 @@ final class ProfileTests: XCTestCase {
                                            frontmostPID: 456, frontmostWindowID: 10))
     }
 
+    func testLeagueActiveWindowProfileNeverBecomesGlobal() {
+        let gameID = WindowSelection.leagueGameBundleIdentifier
+        let p = Profile(name: "League", bundleIdentifier: gameID,
+                        appName: "League of Legends", mode: .focusedWindow)
+        let chrome = makeWindow(bundle: "com.google.Chrome", app: "Chrome", title: "Tab")
+        let target = p.toTarget(matching: [chrome])
+        XCTAssertEqual(target.mode, .window)
+        XCTAssertEqual(target.windowSelection?.bundleIdentifier, gameID)
+        XCTAssertEqual(target.windowSelection?.matchScore(against: chrome), 0)
+    }
+
+    func testLeagueScopeCannotClampUnrelatedWindowEvenIfGlobalModeIsArmed() {
+        let gameID = WindowSelection.leagueGameBundleIdentifier
+        let p = Profile(name: "League", bundleIdentifier: gameID,
+                        appName: "League of Legends", mode: .window)
+        let target = p.toTarget(matching: [])
+        var scope = LeagueProfileScope()
+        scope.activate()
+        XCTAssertTrue(scope.canClamp(target: target, frontmostBundleID: gameID))
+        XCTAssertFalse(scope.canClamp(target: .none, frontmostBundleID: gameID))
+        XCTAssertFalse(scope.canClamp(target: .none, frontmostBundleID: "com.google.Chrome"))
+        XCTAssertFalse(scope.canClamp(target: target, frontmostBundleID: "com.google.Chrome"))
+        XCTAssertFalse(scope.canClamp(target: target, frontmostBundleID: nil))
+    }
+
+    func testLeagueScopeStaysReleasedDuringAltTabAndResumesOnlyOnReturn() {
+        let gameID = WindowSelection.leagueGameBundleIdentifier
+        let target = Profile(name: "League", bundleIdentifier: gameID,
+                             appName: "League of Legends", mode: .window).toTarget(matching: [])
+        var scope = LeagueProfileScope()
+        scope.activate()
+        scope.beginIntentionalSwitch(frontmostBundleID: gameID)
+        scope.observeFocus(gameID)
+        scope.activate()
+        XCTAssertTrue(scope.isSwitchSuspended)
+        XCTAssertFalse(scope.canClamp(target: target, frontmostBundleID: gameID))
+        scope.observeFocus("com.google.Chrome")
+        XCTAssertTrue(scope.isSwitchSuspended)
+        XCTAssertFalse(scope.canClamp(target: target, frontmostBundleID: "com.google.Chrome"))
+        scope.observeFocus(gameID)
+        XCTAssertFalse(scope.isSwitchSuspended)
+        XCTAssertTrue(scope.canClamp(target: target, frontmostBundleID: gameID))
+        scope.reset()
+        XCTAssertFalse(scope.isActive)
+    }
+
+    func testCancelledLeagueSwitchCanResumeGameButNotChrome() {
+        let gameID = WindowSelection.leagueGameBundleIdentifier
+        var scope = LeagueProfileScope()
+        scope.activate()
+        scope.beginIntentionalSwitch(frontmostBundleID: gameID)
+        scope.recoverCancelledSwitch(frontmostBundleID: "com.google.Chrome")
+        XCTAssertTrue(scope.isSwitchSuspended)
+        scope.recoverCancelledSwitch(frontmostBundleID: gameID)
+        XCTAssertFalse(scope.isSwitchSuspended)
+    }
+
     func testRectangleProfileCarriesRectangle() {
         let saved = SavedRect(x: 10, y: 20, width: 800, height: 600)
         let p = Profile(name: "Rect", bundleIdentifier: "com.x", appName: "X",

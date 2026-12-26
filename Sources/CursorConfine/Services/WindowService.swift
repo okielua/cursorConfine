@@ -157,7 +157,11 @@ final class WindowService {
         // bounds when the window is on a different Space / minimized.
         let options: CGWindowListOption = [.optionAll, .optionIncludingWindow]
         guard let info = CGWindowListCopyWindowInfo(options, id) as? [[String: Any]] else { return nil }
-        guard let first = info.first else { return nil }
+        // The returned list is not guaranteed to start with the requested
+        // window. Using the first entry can clamp to an unrelated display.
+        guard let first = info.first(where: { ($0[kCGWindowNumber as String] as? CGWindowID) == id }) else {
+            return nil
+        }
         guard let boundsDict = first[kCGWindowBounds as String] as? [String: Any],
               let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary)
         else { return nil }

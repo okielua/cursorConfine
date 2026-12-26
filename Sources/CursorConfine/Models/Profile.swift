@@ -37,8 +37,16 @@ struct Profile: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.enableOverlay = enableOverlay
     }
 
+    /// A League game profile must never turn into a global active-window lock.
+    /// The app picker defaults new profiles to Active Window, so treat that mode
+    /// as the specific game window for this bundle as well.
+    var usesLeagueGameWindow: Bool {
+        bundleIdentifier == WindowSelection.leagueGameBundleIdentifier &&
+            (mode == .window || mode == .focusedWindow)
+    }
+
     func toTarget(matching windows: [WindowInfo]) -> ConfinementTarget {
-        switch mode {
+        switch usesLeagueGameWindow ? ConfinementMode.window : mode {
         case .window:
             // pick the best matching window of this app
             let candidates = windows.filter { $0.bundleIdentifier == bundleIdentifier }
@@ -68,5 +76,58 @@ struct Profile: Codable, Identifiable, Equatable, Hashable, Sendable {
         case .display:
             return ConfinementTarget(mode: .focusedWindow)
         }
+    }
+}
+
+ 
+/// Runtime ownership of the automatically applied League window profile.
+/// This is intentionally not persisted with the user's manual target.
+struct LeagueProfileScope {
+    enum Phase: Equatable {
+        case inactive, ready, switchingAway, away
+    }
+
+    private(set) var phase: Phase = .inactive
+
+    var isActive: Bool { phase != .inactive }
+    var isSwitchSuspended: Bool { phase == .switchingAway || phase == .away }
+
+    mutating func activate() {
+        if phase == .inactive { phase = .ready }
+    }
+
+    mutating func reset() { phase = .inactive }
+
+    mutating func observeFocus(_ bundleID: String?) {
+        guard let bundleID else { return }
+        let gameFocused = bundleID == WindowSelection.leagueGameBundleIdentifier
+        if phase == .switchingAway && !gameFocused {
+            phase = .away
+        } else if phase == .away && gameFocused {
+            phase = .ready
+        }
+    }
+
+    mutating func beginIntentionalSwitch(frontmostBundleID: String?) {
+        guard phase == .ready else { return }
+        phase = frontmostBundleID != nil &&
+            frontmostBundleID != WindowSelection.leagueGameBundleIdentifier ? .away : .switchingAway
+    }
+
+    mutating func recoverCancelledSwitch(frontmostBundleID: String?) {
+        if phase == .switchingAway &&
+            frontmostBundleID == WindowSelection.leagueGameBundleIdentifier {
+            phase = .ready
+        }
+    }
+
+    func accepts(_ target: ConfinementTarget) -> Bool {
+        target.mode == .window &&
+            target.windowSelection?.bundleIdentifier == WindowSelection.leagueGameBundleIdentifier
+    }
+
+    func canClamp(target: ConfinementTarget, frontmostBundleID: String?) -> Bool {
+        phase == .ready && accepts(target) &&
+            frontmostBundleID == WindowSelection.leagueGameBundleIdentifier
     }
 }
