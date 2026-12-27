@@ -63,7 +63,7 @@ struct MainWindowView: View {
     @ViewBuilder
     private func content(for tab: Tab) -> some View {
         switch tab {
-        case .home:        HomeView()
+        case .home:        HomeView { selectedTab = .profiles }
         case .profiles:    ProfilesView()
         case .hotkeys:     HotkeysView()
         case .appearance:  AppearanceView()

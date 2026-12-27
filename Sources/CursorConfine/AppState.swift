@@ -36,12 +36,41 @@ final class AppState {
     /// True when a panic-release is in effect; overrides isArmed until cleared.
     private(set) var isPanicReleased: Bool = false
 
-    /// The current target, defaulted from settings.lastTarget.
-    var currentTarget: ConfinementTarget {
-        didSet {
-            settingsStore.settings.lastTarget = currentTarget
-            recomputeEngagement(reason: "target changed")
+    var homeMode: HomeMode {
+        get { settingsStore.settings.homeMode }
+        set {
+            guard newValue != homeMode else { return }
+            let changesStrategy = homeMode == .profiles || newValue == .profiles
+            settingsStore.settings.homeMode = newValue
+            if changesStrategy { modeChanged() }
+            else { recomputeEngagement(reason: "manual mode changed") }
         }
+    }
+
+    /// Picking a window or region is an explicit manual action. Automatic
+    /// profiles never write to this property.
+    var currentTarget: ConfinementTarget {
+        get { settingsStore.settings.lastTarget }
+        set {
+            let leavingProfiles = homeMode == .profiles
+            settingsStore.settings.profilesMode = false
+            settingsStore.settings.lastTarget = newValue
+            if leavingProfiles { modeChanged() }
+            else { recomputeEngagement(reason: "target changed") }
+        }
+    }
+
+    private func modeChanged() {
+        cancelProfileSwitch()
+        clickShieldSuspendedUntilTargetFocus = false
+        // Never carry an automatic lock into a global manual mode.
+        isArmed = homeMode == .profiles && !isPanicReleased
+        recomputeEngagement(reason: "mode changed")
+    }
+
+    var toggleTitle: String {
+        if homeMode == .profiles { return isArmed ? "Pause profiles" : "Resume profiles" }
+        return isArmed ? "Release cursor" : "Lock cursor"
     }
 
     /// Last resolved windowID for the .window mode target (for stable tracking).
@@ -53,14 +82,13 @@ final class AppState {
     /// Bound observable for visual overlays shown only while actively locked.
     private(set) var overlayRect: CGRect?
 
-    /// Bound observable for the outside-click shield. Unlike `overlayRect`,
-    /// this stays populated while armed even if the target briefly loses focus,
-    /// so one leaked click cannot remove the shield for the next one.
+    /// Manual windows may keep a shield through incidental focus loss.
+    /// Profiles always drop it together with the clamp on a mismatch.
     private(set) var clickShieldRect: CGRect?
 
     private var clickShieldSuspendedUntilTargetFocus = false
-    private var leagueProfileScope = LeagueProfileScope()
-    private var leagueSwitchRecoveryTask: Task<Void, Never>?
+    private var profileSwitch = ProfileSwitch()
+    private var switchRecoveryTask: Task<Void, Never>?
 
     /// Bound to the UI to show why we're not engaging right now.
     private(set) var engagementStatus: String = "Idle"
@@ -95,14 +123,12 @@ final class AppState {
         self.soundNotification = sound
         self.screenSaverMonitor = screensaver
         self.appIconAppearance = appIcon
-
-        self.currentTarget = settings.settings.lastTarget
     }
 
     // MARK: - Bootstrap
 
     func bootstrap() {
-        Log.engine.info("League profile scope fix v2")
+        Log.engine.info("Profiles mode v3")
         appIconAppearance.start()
 
         permissions.startMonitoring()
@@ -122,6 +148,7 @@ final class AppState {
         permissions.onScreenRecordingGranted = { [weak self] in
             // Bust the thumbnail cache so the picker re-renders with real images.
             self?.thumbnailService.clearCache()
+            self?.recomputeEngagement(reason: "window titles available")
         }
 
         engine.inset = CGFloat(settingsStore.settings.edgeInset)
@@ -135,8 +162,14 @@ final class AppState {
         // auto-retry above when permission flips on.
         _ = engine.installTap()
 
+        profileStore.onChange = { [weak self] in
+            guard let self, self.homeMode == .profiles else { return }
+            self.recomputeEngagement(reason: "profiles changed")
+        }
         focusMonitor.onChange = { [weak self] in
-            self?.handleFocusChange()
+            guard let self else { return }
+            self.profileSwitch.observeFocus(self.focusMonitor.frontmostBundleID)
+            self.recomputeEngagement(reason: "focus changed")
         }
         focusMonitor.start()
 
@@ -147,7 +180,7 @@ final class AppState {
 
         wireHotkeys()
 
-        if settingsStore.settings.autoStartConfinementOnLaunch {
+        if homeMode == .profiles || settingsStore.settings.autoStartConfinementOnLaunch {
             arm()
         }
 
@@ -191,14 +224,13 @@ final class AppState {
     }
 
     func disarm() {
-        leagueProfileScope.reset()
-        leagueSwitchRecoveryTask?.cancel()
+        cancelProfileSwitch()
         isArmed = false
         engine.disengage()
         overlayRect = nil
         clearClickShield()
         clickShieldSuspendedUntilTargetFocus = false
-        engagementStatus = "Off"
+        engagementStatus = homeMode == .profiles ? "Profiles paused" : "Off"
         if settingsStore.settings.soundOnUnlock { soundNotification.playUnlockSound() }
         if settingsStore.settings.notifyOnUnlock {
             soundNotification.notify(title: "CursorConfine", body: "Cursor released")
@@ -213,8 +245,7 @@ final class AppState {
     /// released until the user re-arms. Distinct from disarm so a future "hold
     /// to re-arm" feature can be layered on top.
     func panicRelease() {
-        leagueProfileScope.reset()
-        leagueSwitchRecoveryTask?.cancel()
+        cancelProfileSwitch()
         isPanicReleased = true
         isArmed = false
         engine.disengage()
@@ -272,35 +303,47 @@ final class AppState {
 
     // MARK: - Focus / profile reactions
 
-    private func handleFocusChange() {
-        // Profile autoactivation: when the frontmost app changes, see if a
-        // profile for that bundle ID is armed.
-        leagueProfileScope.observeFocus(focusMonitor.frontmostBundleID)
-        if let bundle = focusMonitor.frontmostBundleID,
-           let profile = profileStore.profile(for: bundle) {
-            if profile.usesLeagueGameWindow {
-                leagueProfileScope.activate()
-                // A window-list notification can arrive before the app switch
-                // completes; do not re-arm while the switch is in progress.
-                if leagueProfileScope.isSwitchSuspended {
-                    recomputeEngagement(reason: "League app switch in progress")
-                    return
-                }
-            } else {
-                leagueProfileScope.reset()
-                leagueSwitchRecoveryTask?.cancel()
-            }
-            let windows = windowService.enumerate()
-            let target = profile.toTarget(matching: windows)
-            if target != currentTarget {
-                currentTarget = target
-                Log.profiles.info("Auto-applied profile '\(profile.name, privacy: .public)' for \(bundle, privacy: .public)")
-            }
-            // Profiles imply arming for that app.
-            isArmed = true
-            isPanicReleased = false
+    private func releaseForStandby(_ status: String) {
+        engine.disengage()
+        overlayRect = nil
+        clearClickShield()
+        clickShieldSuspendedUntilTargetFocus = false
+        engagementStatus = status
+    }
+
+    private func applyProfiles() {
+        let bundle = focusMonitor.frontmostBundleID
+        guard profileSwitch.source == nil,
+              let profile = profileStore.profile(for: bundle) else {
+            releaseForStandby("Profiles · Waiting for a matching app")
+            return
         }
-        recomputeEngagement(reason: "focus changed")
+        guard let window = profile.focusedWindow(bundle: bundle, pid: focusMonitor.frontmostPID,
+                                                 front: focusMonitor.frontmostWindow,
+                                                 windows: windowService.enumerate()) else {
+            releaseForStandby("Profiles · Waiting for \(profile.name)")
+            return
+        }
+
+        let rect: CGRect?
+        switch profile.mode {
+        case .window, .focusedWindow:
+            rect = window.bounds
+        case .rectangle:
+            rect = profile.rectangle?.cgRect
+        case .display:
+            rect = displayService.enumerate().filter { $0.boundsCG.intersects(window.bounds) }.max {
+                let a = $0.boundsCG.intersection(window.bounds)
+                let b = $1.boundsCG.intersection(window.bounds)
+                return a.width * a.height < b.width * b.height
+            }?.boundsCG
+        }
+        guard let rect, !rect.isEmpty else {
+            releaseForStandby("Profiles · No target for \(profile.name)")
+            return
+        }
+        setClickShieldRect(rect)
+        engage(rect, summary: profile.name)
     }
 
     /// Decide whether the engine should currently be engaged, and to what rect.
@@ -318,48 +361,24 @@ final class AppState {
         // BEFORE anything else so the UI stops claiming "Locked" while the
         // cursor can still walk off the rect.
         if !engine.isTapInstalled {
-            engine.disengage()
-            overlayRect = nil
-            clearClickShield()
-            clickShieldSuspendedUntilTargetFocus = false
-            engagementStatus = "Engine not running — Accessibility required"
+            releaseForStandby("Engine not running — Accessibility required")
             return
         }
-
         if isPanicReleased {
-            engine.disengage()
-            overlayRect = nil
-            clearClickShield()
-            clickShieldSuspendedUntilTargetFocus = false
-            engagementStatus = "Released (panic key)"
+            releaseForStandby("Released (panic key)")
             return
         }
         if !isArmed {
-            engine.disengage()
-            overlayRect = nil
-            clearClickShield()
-            clickShieldSuspendedUntilTargetFocus = false
-            engagementStatus = "Off"
+            releaseForStandby(homeMode == .profiles ? "Profiles paused" : "Off")
             return
         }
         if settingsStore.settings.pauseWhenScreenSaverActive,
            (screenSaverMonitor.isScreenSaverActive || screenSaverMonitor.isScreenLocked) {
-            engine.disengage()
-            overlayRect = nil
-            clearClickShield()
-            clickShieldSuspendedUntilTargetFocus = false
-            engagementStatus = "Paused (screen locked / saver)"
+            releaseForStandby("Paused (screen locked / saver)")
             return
         }
-
-        // An automatic League profile owns its confinement independently of
-        // the general Home mode. Never clamp (or shield) a fallback window.
-        if leagueProfileScope.isActive &&
-            (leagueProfileScope.isSwitchSuspended || !leagueProfileScope.accepts(currentTarget)) {
-            engine.disengage()
-            overlayRect = nil
-            clearClickShield()
-            engagementStatus = "Standby (League profile)"
+        if homeMode == .profiles {
+            applyProfiles()
             return
         }
 
@@ -392,16 +411,20 @@ final class AppState {
             return
         }
 
+        engage(resolvedRect, summary: currentTarget.summary)
+    }
+
+    private func engage(_ resolvedRect: CGRect, summary: String) {
         let wasConfining = engine.isConfining
         engine.engage(rect: resolvedRect)
         overlayRect = resolvedRect
-        engagementStatus = "Locked: \(currentTarget.summary)"
+        engagementStatus = "Locked: \(summary)"
 
         if !wasConfining {
             if settingsStore.settings.soundOnLock { soundNotification.playLockSound() }
             if settingsStore.settings.notifyOnLock {
                 soundNotification.notify(title: "CursorConfine",
-                                         body: "Cursor locked to \(currentTarget.summary)")
+                                         body: "Cursor locked to \(summary)")
             }
         }
     }
@@ -417,29 +440,33 @@ final class AppState {
     private func suspendClickShieldForIntentionalSwitch() {
         clickShieldSuspendedUntilTargetFocus = true
         clearClickShield()
-        guard leagueProfileScope.isActive else { return }
+        guard homeMode == .profiles, isArmed, !isPanicReleased,
+              profileStore.profile(for: focusMonitor.frontmostBundleID) != nil else { return }
 
-        leagueProfileScope.beginIntentionalSwitch(frontmostBundleID: focusMonitor.frontmostBundleID)
-        engine.disengage()
-        overlayRect = nil
-        engagementStatus = "Standby (League app switch)"
-        // If a switch is cancelled without leaving League, recover once the
-        // switch modifier has been released and focus is still on the game.
-        leagueSwitchRecoveryTask?.cancel()
-        leagueSwitchRecoveryTask = Task { @MainActor [weak self] in
+        cancelProfileSwitch()
+        profileSwitch.begin(from: focusMonitor.frontmostBundleID)
+        releaseForStandby("Profiles · Switching apps")
+        // A cancelled switch has no new activation event. Recheck real focus
+        // after the modifier is up, without rearming a paused or panic release.
+        switchRecoveryTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(700)) }
+                do { try await Task.sleep(for: .milliseconds(350)) }
                 catch { return }
-                guard let self, self.leagueProfileScope.phase == .switchingAway else { return }
+                guard let self, self.profileSwitch.source != nil else { return }
                 let flags = CGEventSource.flagsState(.combinedSessionState)
                 if flags.contains(.maskCommand) || flags.contains(.maskAlternate) { continue }
-                let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-                self.leagueProfileScope.observeFocus(bundle)
-                self.leagueProfileScope.recoverCancelledSwitch(frontmostBundleID: bundle)
-                self.recomputeEngagement(reason: "League app switch settled")
+                self.focusMonitor.refresh()
+                self.profileSwitch.reset()
+                self.recomputeEngagement(reason: "app switch settled")
                 return
             }
         }
+    }
+
+    private func cancelProfileSwitch() {
+        switchRecoveryTask?.cancel()
+        switchRecoveryTask = nil
+        profileSwitch.reset()
     }
 
     private var requiresFocusGate: Bool {
@@ -450,10 +477,6 @@ final class AppState {
     }
 
     private func focusIsOnTarget() -> Bool {
-        if leagueProfileScope.isActive &&
-            !leagueProfileScope.canClamp(target: currentTarget, frontmostBundleID: focusMonitor.frontmostBundleID) {
-            return false
-        }
         switch currentTarget.mode {
         case .window:
             guard let sel = currentTarget.windowSelection else { return false }

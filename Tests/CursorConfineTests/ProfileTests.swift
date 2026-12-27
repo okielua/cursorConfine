@@ -12,52 +12,69 @@ final class ProfileTests: XCTestCase {
         )
     }
 
-    func testProfileMatchesPreferredWindowTitle() {
-        let p = Profile(name: "LoL", bundleIdentifier: "com.riotgames.LeagueOfLegends",
-                        appName: "League of Legends",
-                        mode: .window, windowTitleHint: "League of Legends (TM) Client")
-        let windows = [
-            makeWindow(bundle: "com.riotgames.LeagueOfLegends", app: "League of Legends", title: "Game Patcher", id: 1),
-            makeWindow(bundle: "com.riotgames.LeagueOfLegends", app: "League of Legends", title: "League of Legends (TM) Client", id: 2),
-        ]
-        let target = p.toTarget(matching: windows)
-        XCTAssertEqual(target.mode, .window)
-        XCTAssertEqual(target.windowSelection?.windowTitle, "League of Legends (TM) Client")
+    private let gameID = WindowSelection.leagueGameBundleIdentifier
+    private let title = "League of Legends (TM) Client"
+    private let browserID = "com.google.Chrome"
+
+    private var league: Profile {
+        Profile(name: "League", bundleIdentifier: gameID, appName: "League of Legends",
+                mode: .window, windowTitleHint: "League of Legends (TM)")
     }
 
-    func testProfileFallsBackToAnyAppWindow() {
-        let p = Profile(name: "LoL", bundleIdentifier: "com.riotgames.LeagueOfLegends",
-                        appName: "League of Legends",
-                        mode: .window, windowTitleHint: "")
-        let windows = [
-            makeWindow(bundle: "com.riotgames.LeagueOfLegends", app: "League of Legends", title: "Anything", id: 7)
-        ]
-        let target = p.toTarget(matching: windows)
-        XCTAssertEqual(target.mode, .window)
-        XCTAssertEqual(target.windowSelection?.windowTitle, "Anything")
-    }
-
-    func testProfileWithNoCandidateFallsBackToFocusedWindow() {
-        let p = Profile(name: "Empty", bundleIdentifier: "com.nope", appName: "Nope",
-                        mode: .window)
-        let target = p.toTarget(matching: [])
-        XCTAssertEqual(target.mode, .focusedWindow)
-    }
-
-    func testLeagueWaitsForItsOwnGameWindowInsteadOfFollowingOtherApps() {
-        let gameID = WindowSelection.leagueGameBundleIdentifier
-        let p = Profile(name: "League", bundleIdentifier: gameID,
-                        appName: "League of Legends", mode: .window)
+    func testGameSwitchAwayReturnAndMatchEnd() {
+        let game = makeWindow(bundle: gameID, app: "League", title: title, id: 8)
+        let browser = makeWindow(bundle: browserID, app: "Chrome", title: "Tab", id: 9)
         let lobby = makeWindow(bundle: "com.riotgames.LeagueofLegends.LeagueClientUx",
-                               app: "League of Legends", title: "League of Legends")
-        let target = p.toTarget(matching: [lobby])
-        XCTAssertEqual(target.mode, .window)
-        XCTAssertEqual(target.windowSelection?.bundleIdentifier, gameID)
-        XCTAssertEqual(target.windowSelection?.matchScore(against: lobby), 0)
+                               app: "League", title: title, id: 10)
+        let next = makeWindow(bundle: gameID, app: "League", title: title, id: 11)
+        func target(_ front: WindowInfo?, _ windows: [WindowInfo]) -> CGWindowID? {
+            league.focusedWindow(bundle: front?.bundleIdentifier, pid: front?.pid,
+                                 front: front, windows: windows)?.id
+        }
 
-        let game = makeWindow(bundle: gameID, app: "League of Legends",
-                              title: "League of Legends (TM) Client", id: 8)
-        XCTAssertTrue((target.windowSelection?.matchScore(against: game) ?? 0) > 0)
+        XCTAssertNil(target(game, []))
+        XCTAssertEqual(target(game, [game, browser]), game.id)
+        XCTAssertNil(target(nil, [game]))
+        XCTAssertNil(target(browser, [browser, game]))
+        XCTAssertEqual(target(game, [game, browser]), game.id)
+        XCTAssertNil(target(lobby, [game, lobby]))
+        XCTAssertNil(target(game, [lobby]))
+        XCTAssertEqual(target(next, [lobby, next]), next.id)
+    }
+
+    func testLeagueIgnoresOverlayButRequiresGameTitleAndCurrentProcess() {
+        let game = makeWindow(bundle: gameID, app: "League", title: title, id: 1)
+        let overlay = makeWindow(bundle: gameID, app: "League", title: "Overlay", id: 2)
+        XCTAssertEqual(league.focusedWindow(bundle: gameID, pid: game.pid, front: overlay,
+                                             windows: [overlay, game]), game)
+        XCTAssertNil(league.focusedWindow(bundle: gameID, pid: game.pid, front: overlay,
+                                           windows: [overlay]))
+        XCTAssertNil(league.focusedWindow(bundle: gameID, pid: 999, front: nil, windows: [game]))
+        let hidden = WindowInfo(id: 3, appName: "League", title: title, bounds: game.bounds,
+                                pid: game.pid, bundleIdentifier: gameID, layer: 0, isOnScreen: false)
+        XCTAssertNil(league.focusedWindow(bundle: gameID, pid: game.pid, front: nil, windows: [hidden]))
+    }
+
+    func testSpecificWindowWithAndWithoutHint() {
+        let window = makeWindow(bundle: browserID, app: "Chrome", title: "Tab")
+        var profile = Profile(name: "Browser", bundleIdentifier: browserID, appName: "Chrome", mode: .window)
+        XCTAssertEqual(profile.focusedWindow(bundle: browserID, pid: 100, front: window, windows: []), window)
+        profile.windowTitleHint = "Different"
+        XCTAssertNil(profile.focusedWindow(bundle: browserID, pid: 100, front: window, windows: []))
+        XCTAssertNil(profile.focusedWindow(bundle: browserID, pid: 100, front: nil, windows: []))
+    }
+
+    func testNoProfileModeCanAttachToAnotherAppOrDisabledRule() {
+        let game = makeWindow(bundle: gameID, app: "League", title: title)
+        let browser = makeWindow(bundle: browserID, app: "Chrome", title: "Tab")
+        for mode in ConfinementMode.allCases {
+            var profile = league
+            profile.mode = mode
+            XCTAssertNil(profile.focusedWindow(bundle: browserID, pid: 100, front: browser, windows: [game]))
+            XCTAssertNil(profile.focusedWindow(bundle: gameID, pid: 100, front: browser, windows: [browser]))
+            profile.autoActivate = false
+            XCTAssertNil(profile.focusedWindow(bundle: gameID, pid: 100, front: game, windows: [game]))
+        }
     }
 
     func testLeagueConfinementSurvivesWindowFocusChangesButReleasesForOtherApps() {
@@ -95,69 +112,63 @@ final class ProfileTests: XCTestCase {
                                            frontmostPID: 456, frontmostWindowID: 10))
     }
 
-    func testLeagueActiveWindowProfileNeverBecomesGlobal() {
-        let gameID = WindowSelection.leagueGameBundleIdentifier
-        let p = Profile(name: "League", bundleIdentifier: gameID,
-                        appName: "League of Legends", mode: .focusedWindow)
-        let chrome = makeWindow(bundle: "com.google.Chrome", app: "Chrome", title: "Tab")
-        let target = p.toTarget(matching: [chrome])
-        XCTAssertEqual(target.mode, .window)
-        XCTAssertEqual(target.windowSelection?.bundleIdentifier, gameID)
-        XCTAssertEqual(target.windowSelection?.matchScore(against: chrome), 0)
+    func testActiveWindowProfileRequiresMatchingWindowOwner() {
+        let profile = Profile(name: "Browser", bundleIdentifier: browserID, appName: "Chrome")
+        let browser = makeWindow(bundle: browserID, app: "Chrome", title: "Tab")
+        let game = makeWindow(bundle: gameID, app: "League", title: title)
+        XCTAssertEqual(profile.focusedWindow(bundle: browserID, pid: 100, front: browser, windows: []), browser)
+        XCTAssertNil(profile.focusedWindow(bundle: browserID, pid: 100, front: game, windows: []))
+        XCTAssertNil(profile.focusedWindow(bundle: browserID, pid: 999, front: browser, windows: []))
     }
 
-    func testLeagueScopeCannotClampUnrelatedWindowEvenIfGlobalModeIsArmed() {
-        let gameID = WindowSelection.leagueGameBundleIdentifier
-        let p = Profile(name: "League", bundleIdentifier: gameID,
-                        appName: "League of Legends", mode: .window)
-        let target = p.toTarget(matching: [])
-        var scope = LeagueProfileScope()
-        scope.activate()
-        XCTAssertTrue(scope.canClamp(target: target, frontmostBundleID: gameID))
-        XCTAssertFalse(scope.canClamp(target: .none, frontmostBundleID: gameID))
-        XCTAssertFalse(scope.canClamp(target: .none, frontmostBundleID: "com.google.Chrome"))
-        XCTAssertFalse(scope.canClamp(target: target, frontmostBundleID: "com.google.Chrome"))
-        XCTAssertFalse(scope.canClamp(target: target, frontmostBundleID: nil))
+    func testSwitchSuspendsThroughTransientAndStaleFocus() {
+        var pending = ProfileSwitch()
+        pending.begin(from: gameID)
+        pending.observeFocus(nil)
+        pending.observeFocus(gameID)
+        XCTAssertEqual(pending.source, gameID)
+        pending.observeFocus(browserID)
+        XCTAssertNil(pending.source)
+        pending.observeFocus(gameID)
+        XCTAssertNil(pending.source)
     }
 
-    func testLeagueScopeStaysReleasedDuringAltTabAndResumesOnlyOnReturn() {
-        let gameID = WindowSelection.leagueGameBundleIdentifier
-        let target = Profile(name: "League", bundleIdentifier: gameID,
-                             appName: "League of Legends", mode: .window).toTarget(matching: [])
-        var scope = LeagueProfileScope()
-        scope.activate()
-        scope.beginIntentionalSwitch(frontmostBundleID: gameID)
-        scope.observeFocus(gameID)
-        scope.activate()
-        XCTAssertTrue(scope.isSwitchSuspended)
-        XCTAssertFalse(scope.canClamp(target: target, frontmostBundleID: gameID))
-        scope.observeFocus("com.google.Chrome")
-        XCTAssertTrue(scope.isSwitchSuspended)
-        XCTAssertFalse(scope.canClamp(target: target, frontmostBundleID: "com.google.Chrome"))
-        scope.observeFocus(gameID)
-        XCTAssertFalse(scope.isSwitchSuspended)
-        XCTAssertTrue(scope.canClamp(target: target, frontmostBundleID: gameID))
-        scope.reset()
-        XCTAssertFalse(scope.isActive)
+    func testCancelledSwitch() {
+        var pending = ProfileSwitch()
+        pending.begin(from: gameID)
+        pending.observeFocus(gameID)
+        XCTAssertEqual(pending.source, gameID)
+        pending.reset()
+        XCTAssertNil(pending.source)
     }
 
-    func testCancelledLeagueSwitchCanResumeGameButNotChrome() {
-        let gameID = WindowSelection.leagueGameBundleIdentifier
-        var scope = LeagueProfileScope()
-        scope.activate()
-        scope.beginIntentionalSwitch(frontmostBundleID: gameID)
-        scope.recoverCancelledSwitch(frontmostBundleID: "com.google.Chrome")
-        XCTAssertTrue(scope.isSwitchSuspended)
-        scope.recoverCancelledSwitch(frontmostBundleID: gameID)
-        XCTAssertFalse(scope.isSwitchSuspended)
+    func testProfileModePreservesManualTargetAcrossRelaunch() throws {
+        var settings = Settings.defaults
+        settings.profiles = [league]
+        let manual = ConfinementTarget(mode: .focusedWindow, rectangle: SavedRect(x: 0, y: 0, width: 800, height: 600))
+        settings.lastTarget = manual
+        settings.homeMode = .profiles
+        let saved = try JSONEncoder().encode(settings)
+        var restored = try JSONDecoder().decode(Settings.self, from: saved)
+        XCTAssertEqual(restored.homeMode, .profiles)
+        XCTAssertEqual(restored.lastTarget, manual)
+        restored.homeMode = .manual(.focusedWindow)
+        XCTAssertEqual(restored.homeMode, .manual(.focusedWindow))
+        XCTAssertEqual(restored.lastTarget, manual)
+        XCTAssertEqual(HomeMode.choices.count, ConfinementMode.allCases.count + 1)
     }
 
-    func testRectangleProfileCarriesRectangle() {
-        let saved = SavedRect(x: 10, y: 20, width: 800, height: 600)
-        let p = Profile(name: "Rect", bundleIdentifier: "com.x", appName: "X",
-                        mode: .rectangle, rectangle: saved)
-        let target = p.toTarget(matching: [])
-        XCTAssertEqual(target.mode, .rectangle)
-        XCTAssertEqual(target.rectangle, saved)
+    func testLegacySettingsWithEnabledProfilesMigrateWithoutOverridingExplicitManualChoice() throws {
+        var settings = Settings.defaults
+        settings.profilesMode = nil
+        settings.profiles = [league]
+        let data = try JSONEncoder().encode(settings)
+        var restored = try JSONDecoder().decode(Settings.self, from: data)
+        XCTAssertEqual(restored.homeMode, .profiles)
+        restored.profiles[0].autoActivate = false
+        XCTAssertEqual(restored.homeMode, .manual(.focusedWindow))
+        restored.homeMode = .manual(.window)
+        restored.profiles[0].autoActivate = true
+        XCTAssertEqual(restored.homeMode, .manual(.window))
     }
 }

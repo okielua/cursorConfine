@@ -30,8 +30,11 @@ struct GeneralView: View {
                     if let err = launchAtLoginError {
                         Text(err).foregroundStyle(.red).font(.caption)
                     }
-                    Toggle("Automatically arm confinement on launch",
+                    Toggle("Automatically arm manual modes on launch",
                            isOn: $settings.settings.autoStartConfinementOnLaunch)
+                    Text("Profiles mode starts listening for matching apps on launch.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
             }

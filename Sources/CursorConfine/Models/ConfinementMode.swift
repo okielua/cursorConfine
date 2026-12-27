@@ -26,3 +26,27 @@ enum ConfinementMode: String, Codable, CaseIterable, Identifiable, Hashable {
         }
     }
 }
+
+/// Only Home can select Profiles. A profile itself always names a concrete mode.
+enum HomeMode: Hashable {
+    case manual(ConfinementMode)
+    case profiles
+
+    static var choices: [Self] {
+        ConfinementMode.allCases.map { .manual($0) } + [.profiles]
+    }
+
+    var displayName: String {
+        switch self {
+        case .manual(let mode): return mode.displayName
+        case .profiles: return "Profiles"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .manual(let mode): return mode.symbolName
+        case .profiles: return "person.crop.rectangle.stack"
+        }
+    }
+}

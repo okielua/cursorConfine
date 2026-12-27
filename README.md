@@ -13,6 +13,28 @@ for anyone who's tired of overshooting window edges.
 
 ---
 
+## Profiles mode in this fork
+
+Choose **Home → Confinement mode → Profiles**, then **Manage profiles…**.
+Enable **Auto-activate on focus** for each app you want to confine. Selecting
+Profiles starts monitoring immediately and on each launch. **Pause profiles**
+stops monitoring until you resume or relaunch. Other Home modes are manual.
+Switching from Profiles to a manual mode leaves the cursor free until you lock it.
+
+For League, use the game bundle `com.riotgames.LeagueofLegends.GameClient`,
+**Specific Window**, and the title substring `League of Legends (TM)`.
+A nonempty title filter requires a readable matching title. If macOS hides
+titles, allow Screen Recording or clear the filter to match the game by app.
+The lobby uses a different bundle. A missing match releases both the cursor
+and the invisible panels that block outside clicks.
+
+On upgrade, an existing enabled app profile selects Profiles once. After that
+your explicit mode is saved. The menu bar's **Enabled profiles** checkmarks
+control which rules participate. They never copy a profile into a manual target.
+
+The patched build from GitHub Actions is ad-hoc signed. The Developer ID
+instructions below apply to upstream releases.
+
 ## Install (end-users)
 
 If you grabbed a `CursorConfine-x.y.z-arm64.zip` from the Releases page:
@@ -38,11 +60,12 @@ No App Store, no Apple ID, nothing phone-home.
 
 ## Features
 
-- **Four confinement modes**:
+- **Five confinement modes**:
   1. **Specific window** — Discord-style picker with live thumbnails.
   2. **Active window** — follows whichever window currently has focus.
   3. **Custom region** — drag a rectangle anywhere on your desktop.
   4. **Whole display** — pin the cursor to one monitor.
+  5. **Profiles** — lock only while an enabled app and window match.
 - **Auto-release on focus loss.** When you Cmd-Tab or click another app the
   cursor frees instantly; it auto-re-engages when you come back.
 - **Customizable global hotkeys**: toggle, pick window, panic release.
@@ -219,10 +242,10 @@ behavior itself; that's GUI-only and you'll need to try it.
 ### Verified automatically
 
 - `swift build -c release --arch arm64` — clean, no warnings, no errors.
-- `swift test` — 24 unit tests pass: `Geometry` clamping math, coordinate
+- `swift test` — Swift unit tests cover `Geometry` clamping math, coordinate
   conversions, inverted-rect handling, edge-touching semantics; `WindowSelection`
-  matching scores; `Profile` → `ConfinementTarget` matching with/without title
-  hints and with missing candidates; `Hotkey` codable round-trip + descriptions;
+  matching scores, profile focus and title matching, saved mode migration,
+  `Hotkey` codable round-trip and descriptions, and
   `Settings` full codable round-trip.
 - `./build.sh` — produces `build/CursorConfine.app`, ad-hoc-signed, passes
   `codesign --verify`.
@@ -246,7 +269,11 @@ None can be exercised from a script.
 - **Per-display mode.** Cursor cannot leave the chosen display.
 - **Overlays.** Dim / border render correctly on a multi-monitor setup.
 - **Profile auto-activate.** Create a profile for an app; bring it to focus;
-  confirm auto-arm.
+  select Profiles on Home and confirm the cursor locks. Switch to an app
+  without a profile using Option-Tab or Command-Tab. Move and click on
+  another display. Return to the game, end the match, then start a new one.
+  Check pause and panic across focus changes. Resize the Profiles pane
+  to confirm the editor stays readable without adjusting a divider.
 - **Launch at login.** Toggle on, reboot, confirm app launches.
 - **Hotkey rebinding.** Capture-style picker swallows the captured combo.
 - **Screen Recording-granted thumbnails.** Without it the picker still works

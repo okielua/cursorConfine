@@ -11,55 +11,105 @@ struct ProfilesView: View {
         let profiles = appState.profileStore.profiles
         let selected = profiles.first(where: { $0.id == selectedID })
 
-        HSplitView {
-            VStack(spacing: 0) {
-                List(selection: $selectedID) {
-                    ForEach(profiles) { p in
-                        HStack {
-                            Image(systemName: p.mode.symbolName)
-                                .foregroundStyle(.secondary)
-                            VStack(alignment: .leading) {
-                                Text(p.name).font(.body)
-                                Text(p.bundleIdentifier).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if p.autoActivate {
-                                Image(systemName: "bolt.fill").foregroundStyle(.yellow)
-                            }
+        VStack(alignment: .leading, spacing: 10) {
+            if appState.homeMode != .profiles {
+                HStack {
+                    Text("Select Profiles on Home to use these rules.")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Use profiles") { appState.homeMode = .profiles }
+                }
+            }
+
+            GeometryReader { area in
+                if area.size.width >= 610 {
+                    HStack(spacing: 0) {
+                        VStack(spacing: 0) {
+                            profileList(profiles)
+                            actions
                         }
-                        .tag(p.id)
+                        .frame(width: min(265, area.size.width * 0.33))
+                        Divider()
+                        detail(selected)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        if !profiles.isEmpty {
+                            Picker("Profile", selection: $selectedID) {
+                                ForEach(profiles) { profile in
+                                    Text(profile.name).lineLimit(1).tag(Optional(profile.id))
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                        }
+                        actions
+                        Divider()
+                        detail(selected)
                     }
                 }
-                .listStyle(.inset)
+            }
+        }
+        .onChange(of: profiles.map(\.id), initial: true) { _, ids in
+            if !ids.contains(where: { $0 == selectedID }) { selectedID = ids.first }
+        }
+    }
 
+    private func profileList(_ profiles: [Profile]) -> some View {
+        List(selection: $selectedID) {
+            ForEach(profiles) { p in
                 HStack {
-                    Button(action: addProfile) { Image(systemName: "plus") }
-                        .buttonStyle(.borderless)
-                    Button(action: removeSelected) { Image(systemName: "minus") }
-                        .buttonStyle(.borderless)
-                        .disabled(selectedID == nil)
-                    Spacer()
-                    Button("Pick app…", action: pickApp)
-                        .buttonStyle(.borderless)
+                    Image(systemName: p.mode.symbolName).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(p.name).lineLimit(1)
+                        Text(p.bundleIdentifier)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer(minLength: 2)
+                    if p.autoActivate {
+                        Image(systemName: "bolt.fill").foregroundStyle(.yellow)
+                    }
                 }
-                .padding(8)
-                .background(.bar)
+                .help(p.bundleIdentifier)
+                .tag(p.id)
             }
-            .frame(minWidth: 240, idealWidth: 280)
+        }
+        .listStyle(.inset)
+    }
 
-            if let selected {
-                ProfileDetailView(profile: Binding<Profile>(
-                    get: { selected },
-                    set: { newValue in appState.profileStore.update(newValue) }
-                ))
-                .padding(16)
-            } else {
-                ContentUnavailableView(
-                    "No profile selected",
-                    systemImage: "person.crop.rectangle.stack",
-                    description: Text("Profiles auto-apply confinement when a specific app gets focus. Pick an app to get started.")
-                )
-            }
+    private var actions: some View {
+        HStack {
+            Button(action: addProfile) { Image(systemName: "plus") }
+                .help("Add profile")
+            Button(action: removeSelected) { Image(systemName: "minus") }
+                .help("Remove profile")
+                .disabled(selectedID == nil)
+            Spacer()
+            Button("Pick app…", action: pickApp)
+        }
+        .buttonStyle(.borderless)
+        .padding(8)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private func detail(_ selected: Profile?) -> some View {
+        if let selected {
+            ProfileDetailView(profile: Binding(
+                get: { appState.profileStore.profiles.first { $0.id == selected.id } ?? selected },
+                set: { appState.profileStore.update($0) }
+            ))
+            .id(selected.id)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ContentUnavailableView(
+                "Choose a profile",
+                systemImage: "person.crop.rectangle.stack",
+                description: Text("Select a profile or use Pick app… to add one.")
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -103,7 +153,13 @@ struct ProfileDetailView: View {
             Section("Identity") {
                 TextField("Name", text: $profile.name)
                 TextField("App name", text: $profile.appName)
-                TextField("Bundle identifier", text: $profile.bundleIdentifier)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Bundle identifier")
+                    TextField("Bundle identifier", text: $profile.bundleIdentifier)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .help(profile.bundleIdentifier)
+                }
             }
             Section("Behavior") {
                 Picker("Mode", selection: $profile.mode) {
@@ -112,9 +168,14 @@ struct ProfileDetailView: View {
                     }
                 }
                 if profile.mode == .window {
-                    TextField("Window title contains…", text: $profile.windowTitleHint, prompt: Text("optional"))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Window title contains")
+                        TextField("Window title", text: $profile.windowTitleHint, prompt: Text("Any window"))
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                    }
                 }
-                Toggle("Auto-activate when this app is focused", isOn: $profile.autoActivate)
+                Toggle("Auto-activate on focus", isOn: $profile.autoActivate)
                 Toggle("Enable overlay for this profile", isOn: $profile.enableOverlay)
             }
         }

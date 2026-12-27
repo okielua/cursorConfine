@@ -7,7 +7,7 @@ struct Profile: Codable, Identifiable, Equatable, Hashable, Sendable {
     var bundleIdentifier: String
     var appName: String
     var mode: ConfinementMode
-    /// For .window mode: substring of window title to prefer (e.g. "League of Legends (TM) Client").
+    /// For .window mode: required substring of window title (e.g. "League of Legends (TM) Client").
     /// Empty = any window of the app.
     var windowTitleHint: String
     /// For .rectangle mode.
@@ -45,89 +45,42 @@ struct Profile: Codable, Identifiable, Equatable, Hashable, Sendable {
             (mode == .window || mode == .focusedWindow)
     }
 
-    func toTarget(matching windows: [WindowInfo]) -> ConfinementTarget {
-        switch usesLeagueGameWindow ? ConfinementMode.window : mode {
-        case .window:
-            // pick the best matching window of this app
-            let candidates = windows.filter { $0.bundleIdentifier == bundleIdentifier }
-            let picked: WindowInfo? = {
-                if !windowTitleHint.isEmpty {
-                    return candidates.first(where: { $0.title.contains(windowTitleHint) }) ?? candidates.first
-                }
-                return candidates.first
-            }()
-            if let picked {
-                return ConfinementTarget(mode: .window, windowSelection: WindowSelection(from: picked))
-            }
-            // A League game can be frontmost before its match window is
-            // enumerated. Wait for that window instead of arming a global
-            // active-window target that would follow Chrome after Alt-Tab.
-            if bundleIdentifier == WindowSelection.leagueGameBundleIdentifier {
-                let selection = WindowSelection(bundleIdentifier: bundleIdentifier,
-                                                appName: appName,
-                                                windowTitle: windowTitleHint)
-                return ConfinementTarget(mode: .window, windowSelection: selection)
-            }
-            return ConfinementTarget(mode: .focusedWindow)
-        case .focusedWindow:
-            return ConfinementTarget(mode: .focusedWindow)
-        case .rectangle:
-            return ConfinementTarget(mode: .rectangle, rectangle: rectangle)
-        case .display:
-            return ConfinementTarget(mode: .focusedWindow)
+    /// Resolve within a single focus snapshot. Never turn a missing window
+    /// into a global Active Window target, even during launch or teardown.
+    func focusedWindow(bundle: String?, pid: pid_t?, front: WindowInfo?,
+                       windows: @autoclosure () -> [WindowInfo]) -> WindowInfo? {
+        guard autoActivate, !bundleIdentifier.isEmpty, bundle == bundleIdentifier,
+              let pid else { return nil }
+
+        func belongsToApp(_ w: WindowInfo) -> Bool {
+            w.isOnScreen && w.pid == pid && w.bundleIdentifier == bundleIdentifier
         }
+
+        if usesLeagueGameWindow {
+            // GameClient can put an overlay above the game on an in-game click.
+            // Keep the game bounds, but never accept the lobby or a previous PID.
+            let hint = mode == .window ? windowTitleHint : ""
+            return windows().first { belongsToApp($0) && (hint.isEmpty || $0.title.contains(hint)) }
+        }
+
+        guard let front, belongsToApp(front) else { return nil }
+        if mode == .window && !windowTitleHint.isEmpty && !front.title.contains(windowTitleHint) {
+            return nil
+        }
+        return front
     }
 }
 
- 
-/// Runtime ownership of the automatically applied League window profile.
-/// This is intentionally not persisted with the user's manual target.
-struct LeagueProfileScope {
-    enum Phase: Equatable {
-        case inactive, ready, switchingAway, away
+/// Ignore stale focus notifications between the switch shortcut and activation.
+/// A nil bundle during the handoff does not mean the switch is complete.
+struct ProfileSwitch {
+    private(set) var source: String?
+
+    mutating func begin(from bundle: String?) { source = bundle }
+
+    mutating func observeFocus(_ bundle: String?) {
+        if let bundle, bundle != source { reset() }
     }
 
-    private(set) var phase: Phase = .inactive
-
-    var isActive: Bool { phase != .inactive }
-    var isSwitchSuspended: Bool { phase == .switchingAway || phase == .away }
-
-    mutating func activate() {
-        if phase == .inactive { phase = .ready }
-    }
-
-    mutating func reset() { phase = .inactive }
-
-    mutating func observeFocus(_ bundleID: String?) {
-        guard let bundleID else { return }
-        let gameFocused = bundleID == WindowSelection.leagueGameBundleIdentifier
-        if phase == .switchingAway && !gameFocused {
-            phase = .away
-        } else if phase == .away && gameFocused {
-            phase = .ready
-        }
-    }
-
-    mutating func beginIntentionalSwitch(frontmostBundleID: String?) {
-        guard phase == .ready else { return }
-        phase = frontmostBundleID != nil &&
-            frontmostBundleID != WindowSelection.leagueGameBundleIdentifier ? .away : .switchingAway
-    }
-
-    mutating func recoverCancelledSwitch(frontmostBundleID: String?) {
-        if phase == .switchingAway &&
-            frontmostBundleID == WindowSelection.leagueGameBundleIdentifier {
-            phase = .ready
-        }
-    }
-
-    func accepts(_ target: ConfinementTarget) -> Bool {
-        target.mode == .window &&
-            target.windowSelection?.bundleIdentifier == WindowSelection.leagueGameBundleIdentifier
-    }
-
-    func canClamp(target: ConfinementTarget, frontmostBundleID: String?) -> Bool {
-        phase == .ready && accepts(target) &&
-            frontmostBundleID == WindowSelection.leagueGameBundleIdentifier
-    }
+    mutating func reset() { source = nil }
 }

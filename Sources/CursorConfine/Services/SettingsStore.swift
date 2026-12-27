@@ -16,7 +16,11 @@ final class SettingsStore {
 
     init() {
         if let data = UserDefaults.standard.data(forKey: SettingsStore.key),
-           let decoded = try? JSONDecoder().decode(Settings.self, from: data) {
+           var decoded = try? JSONDecoder().decode(Settings.self, from: data) {
+            // Decide once, before the user adds, disables or removes rules.
+            if decoded.profilesMode == nil {
+                decoded.profilesMode = decoded.homeMode == .profiles
+            }
             self.settings = decoded
         } else {
             self.settings = .defaults

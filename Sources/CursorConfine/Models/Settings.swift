@@ -27,7 +27,20 @@ struct Settings: Codable, Equatable, Sendable {
 
     var holdToReleaseModifier: ModifierKey
 
+    /// Only manual targets are saved here. Older builds didn't store a mode preference.
     var lastTarget: ConfinementTarget
+    var profilesMode: Bool?
+
+    var homeMode: HomeMode {
+        get {
+            let enabled = profilesMode ?? profiles.contains { $0.autoActivate && !$0.bundleIdentifier.isEmpty }
+            return enabled ? .profiles : .manual(lastTarget.mode)
+        }
+        set {
+            profilesMode = newValue == .profiles
+            if case .manual(let mode) = newValue { lastTarget.mode = mode }
+        }
+    }
 
     /// Pixel inset on each edge; positive shrinks the allowed cursor area.
     var edgeInset: Double
@@ -57,6 +70,7 @@ struct Settings: Codable, Equatable, Sendable {
         panicHotkey: .defaultPanic,
         holdToReleaseModifier: .command,
         lastTarget: .none,
+        profilesMode: false,
         edgeInset: 0,
         dimOverlayEnabled: false,
         dimOverlayOpacity: 0.55,

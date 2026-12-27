@@ -13,7 +13,8 @@ final class FocusMonitor {
     /// The bundle identifier of the frontmost application.
     private(set) var frontmostBundleID: String?
     /// The frontmost CGWindowID belonging to the frontmost app, if any.
-    private(set) var frontmostWindowID: CGWindowID?
+    private(set) var frontmostWindow: WindowInfo?
+    var frontmostWindowID: CGWindowID? { frontmostWindow?.id }
 
     var onChange: (@MainActor () -> Void)?
 
@@ -54,7 +55,7 @@ final class FocusMonitor {
         timer = nil
     }
 
-    private func refresh() {
+    func refresh() {
         let app = NSWorkspace.shared.frontmostApplication
         let newPID = app?.processIdentifier
         let newBundle = app?.bundleIdentifier
@@ -72,9 +73,9 @@ final class FocusMonitor {
         // Window ID is more volatile (e.g., focus jumps between two windows of
         // the same app), so always recompute it.
         let candidate = windowService.frontmostWindow()
-        let newWindowID = candidate?.id
-        if newWindowID != frontmostWindowID {
-            frontmostWindowID = newWindowID
+        // A game window may acquire its title or resize without changing ID.
+        if candidate != frontmostWindow {
+            frontmostWindow = candidate
             changed = true
         }
 

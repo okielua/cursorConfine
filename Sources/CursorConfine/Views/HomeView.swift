@@ -4,9 +4,9 @@ struct HomeView: View {
 
     @Environment(AppState.self) private var appState
 
-    var body: some View {
-        @Bindable var settings = appState.settingsStore
+    let openProfiles: () -> Void
 
+    var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             statusHeader
 
@@ -19,9 +19,15 @@ struct HomeView: View {
                     .padding(.vertical, 6)
             }
 
-            GroupBox("Target") {
-                targetEditor
-                    .padding(.vertical, 6)
+            GroupBox(appState.homeMode == .profiles ? "Automatic profiles" : "Target") {
+                Group {
+                    if appState.homeMode == .profiles {
+                        profileSummary
+                    } else {
+                        targetEditor
+                    }
+                }
+                .padding(.vertical, 6)
             }
 
             GroupBox("Edge inset") {
@@ -49,7 +55,9 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(appState.engagementStatus)
                     .font(.title3.weight(.semibold))
-                Text(appState.currentTarget.summary)
+                Text(appState.homeMode == .profiles
+                     ? "The cursor is free outside matching apps."
+                     : appState.currentTarget.summary)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -57,7 +65,7 @@ struct HomeView: View {
             Spacer()
 
             VStack(spacing: 8) {
-                Button(appState.isArmed ? "Release" : "Lock cursor") {
+                Button(appState.toggleTitle) {
                     appState.toggleArmed()
                 }
                 .controlSize(.large)
@@ -75,23 +83,40 @@ struct HomeView: View {
         .padding(.bottom, 4)
     }
 
-    @ViewBuilder
     private var modeSelector: some View {
-        @Bindable var settings = appState.settingsStore
+        ViewThatFits(in: .horizontal) {
+            modePicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+            modePicker.pickerStyle(.menu)
+        }
+    }
+
+    private var modePicker: some View {
         Picker("Mode", selection: Binding(
-            get: { appState.currentTarget.mode },
-            set: { newMode in
-                var t = appState.currentTarget
-                t.mode = newMode
-                appState.currentTarget = t
-            }
+            get: { appState.homeMode },
+            set: { appState.homeMode = $0 }
         )) {
-            ForEach(ConfinementMode.allCases) { mode in
-                Label(mode.displayName, systemImage: mode.symbolName).tag(mode)
+            ForEach(HomeMode.choices, id: \.self) { mode in
+                Text(mode.displayName).tag(mode)
             }
         }
-        .pickerStyle(.segmented)
         .labelsHidden()
+    }
+
+    private var profileSummary: some View {
+        let enabled = appState.profileStore.profiles.filter { $0.autoActivate && !$0.bundleIdentifier.isEmpty }
+        return HStack {
+            Image(systemName: "bolt.fill").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(enabled.isEmpty ? "No enabled profiles" : enabled.map(\.name).joined(separator: ", "))
+                    .font(.headline)
+                    .lineLimit(2)
+                Text("Switch away or close the game to release the cursor. Return to lock it again.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Manage profiles…", action: openProfiles)
+        }
     }
 
     private var accessibilityWarningBanner: some View {

@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 final class ProfileStore {
 
+    var onChange: (@MainActor () -> Void)?
     private unowned let settingsStore: SettingsStore
 
     init(settingsStore: SettingsStore) {
@@ -24,6 +25,7 @@ final class ProfileStore {
         var s = settingsStore.settings
         s.profiles.append(profile)
         settingsStore.settings = s
+        onChange?()
     }
 
     func update(_ profile: Profile) {
@@ -31,6 +33,7 @@ final class ProfileStore {
         if let idx = s.profiles.firstIndex(where: { $0.id == profile.id }) {
             s.profiles[idx] = profile
             settingsStore.settings = s
+            onChange?()
         }
     }
 
@@ -38,5 +41,6 @@ final class ProfileStore {
         var s = settingsStore.settings
         s.profiles.removeAll(where: { $0.id == id })
         settingsStore.settings = s
+        onChange?()
     }
 }

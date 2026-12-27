@@ -14,7 +14,7 @@ struct MenuBarContent: View {
 
         Divider()
 
-        Button(appState.isArmed ? "Release cursor" : "Lock cursor") {
+        Button(appState.toggleTitle) {
             appState.toggleArmed()
         }
         .keyboardShortcut(.defaultAction)
@@ -26,16 +26,13 @@ struct MenuBarContent: View {
         Divider()
 
         Menu("Mode") {
-            ForEach(ConfinementMode.allCases) { mode in
+            ForEach(HomeMode.choices, id: \.self) { mode in
                 Button {
-                    var t = appState.currentTarget
-                    t.mode = mode
-                    appState.currentTarget = t
+                    appState.homeMode = mode
                 } label: {
                     Label(mode.displayName, systemImage: mode.symbolName)
-                        .labelStyle(.titleAndIcon)
                 }
-                .disabled(appState.currentTarget.mode == mode)
+                .disabled(appState.homeMode == mode)
             }
         }
 
@@ -53,13 +50,16 @@ struct MenuBarContent: View {
             Text("No profiles")
                 .foregroundStyle(.secondary)
         } else {
-            Menu("Profiles") {
+            Menu("Enabled profiles") {
                 ForEach(appState.profileStore.profiles) { profile in
-                    Button(profile.name) {
-                        let windows = appState.windowService.enumerate()
-                        appState.currentTarget = profile.toTarget(matching: windows)
-                        appState.arm()
-                    }
+                    Toggle(profile.name, isOn: Binding(
+                        get: { profile.autoActivate },
+                        set: { enabled in
+                            var updated = profile
+                            updated.autoActivate = enabled
+                            appState.profileStore.update(updated)
+                        }
+                    ))
                 }
             }
         }
