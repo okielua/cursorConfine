@@ -1,51 +1,87 @@
 import SwiftUI
 
 struct GeneralView: View {
-
     @Environment(AppState.self) private var appState
     @State private var launchAtLoginError: String?
 
     var body: some View {
         @Bindable var settings = appState.settingsStore
 
-        VStack(alignment: .leading, spacing: 16) {
-            Text("General")
-                .font(.title2.weight(.semibold))
-
-            GroupBox("Startup") {
-                VStack(alignment: .leading) {
-                    Toggle("Launch at login",
-                           isOn: Binding(
-                               get: { settings.settings.startAtLogin },
-                               set: { newVal in
-                                   settings.settings.startAtLogin = newVal
-                                   do {
-                                       try appState.launchAtLogin.setEnabled(newVal)
-                                       launchAtLoginError = nil
-                                   } catch {
-                                       launchAtLoginError = error.localizedDescription
-                                   }
-                               }
-                           ))
-                    if let err = launchAtLoginError {
-                        Text(err).foregroundStyle(.red).font(.caption)
+        Form {
+            Section("Show CursorConfine in") {
+                Picker("Icon location", selection: Binding(
+                    get: { appState.iconLocation },
+                    set: { appState.iconLocation = $0 }
+                )) {
+                    ForEach(IconLocation.allCases, id: \.self) { location in
+                        Text(location.rawValue).tag(location)
                     }
-                    Toggle("Automatically arm manual modes on launch",
-                           isOn: $settings.settings.autoStartConfinementOnLaunch)
-                    Text("Profiles mode starts listening for matching apps on launch.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 4)
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                if appState.iconLocation == .menuBar {
+                    Text("Use the menu bar icon to reopen settings. CursorConfine stays out of the Dock and Command-Tab.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
 
-            GroupBox("System events") {
-                Toggle("Pause confinement when screen locks or screen-saver runs",
+            Section("Startup") {
+                Toggle("Launch CursorConfine at login", isOn: Binding(
+                    get: { settings.settings.startAtLogin },
+                    set: { enabled in
+                        do {
+                            try appState.launchAtLogin.setEnabled(enabled)
+                            settings.settings.startAtLogin = enabled
+                            launchAtLoginError = nil
+                        } catch {
+                            launchAtLoginError = error.localizedDescription
+                        }
+                    }
+                ))
+                if let err = launchAtLoginError {
+                    Text(err).foregroundStyle(.red).font(.caption)
+                }
+                Toggle("Automatically arm manual modes on launch",
+                       isOn: $settings.settings.autoStartConfinementOnLaunch)
+                let names = settings.settings.profiles.filter {
+                    $0.startAndQuitWithApp == true && settings.settings.launchRules.identifiers.contains($0.bundleIdentifier) && $0.autoActivate
+                }.map(\.name)
+                if names.isEmpty {
+                    Text("To run only with a game, enable “Start and quit with this app” in its profile.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    LabeledContent("Start and quit with", value: names.joined(separator: ", "))
+                    Text("Leave Launch at login off to run CursorConfine only with these apps. The profile helper starts at login separately.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if let warning = appState.automation.warning {
+                    AutomationWarning(message: warning)
+                }
+            }
+
+            Section("System events") {
+                Toggle("Pause confinement when screen locks or screen saver runs",
                        isOn: $settings.settings.pauseWhenScreenSaverActive)
-                    .padding(.vertical, 4)
             }
+        }
+        .formStyle(.grouped)
+    }
+}
 
-            Spacer()
+struct AutomationWarning: View {
+    @Environment(AppState.self) private var appState
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(message, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            if appState.automation.needsApproval {
+                Button("Open Login Items…") { appState.automation.reviewLoginItems() }
+            } else {
+                Button("Retry") { appState.automation.retry() }
+            }
         }
     }
 }

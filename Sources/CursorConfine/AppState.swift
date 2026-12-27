@@ -22,6 +22,18 @@ final class AppState {
     let profileStore: ProfileStore
     let engine: ConfinementEngine
     let launchAtLogin: LaunchAtLoginService
+    let automation = ProfileAutomation()
+
+    var iconLocation: IconLocation {
+        get { settingsStore.settings.effectiveLocation }
+        set {
+            guard newValue != iconLocation else { return }
+            let wasActive = NSApp.isActive
+            guard NSApp.setActivationPolicy(newValue.showsDock ? .regular : .accessory) else { return }
+            settingsStore.settings.iconLocation = newValue
+            if wasActive { NSApp.activate(ignoringOtherApps: true) }
+        }
+    }
     let soundNotification: SoundNotificationService
     let screenSaverMonitor: ScreenSaverMonitor
     let appIconAppearance: AppIconAppearance
@@ -61,11 +73,17 @@ final class AppState {
     }
 
     private func modeChanged() {
+        updateAutomation()
         cancelProfileSwitch()
         clickShieldSuspendedUntilTargetFocus = false
         // Never carry an automatic lock into a global manual mode.
         isArmed = homeMode == .profiles && !isPanicReleased
         recomputeEngagement(reason: "mode changed")
+    }
+
+    private func updateAutomation() {
+        settingsStore.saveNow()
+        automation.update(settingsStore.settings)
     }
 
     var toggleTitle: String {
@@ -128,7 +146,8 @@ final class AppState {
     // MARK: - Bootstrap
 
     func bootstrap() {
-        Log.engine.info("Profiles mode v3")
+        Log.engine.info("CursorConfine 1.0.3")
+        automation.start(settingsStore.settings)
         appIconAppearance.start()
 
         permissions.startMonitoring()
@@ -164,6 +183,7 @@ final class AppState {
 
         profileStore.onChange = { [weak self] in
             guard let self, self.homeMode == .profiles else { return }
+            self.updateAutomation()
             self.recomputeEngagement(reason: "profiles changed")
         }
         focusMonitor.onChange = { [weak self] in
@@ -180,7 +200,7 @@ final class AppState {
 
         wireHotkeys()
 
-        if homeMode == .profiles || settingsStore.settings.autoStartConfinementOnLaunch {
+        if homeMode == .profiles || (!ProfileAutomation.isAutomaticLaunch && settingsStore.settings.autoStartConfinementOnLaunch) {
             arm()
         }
 
@@ -188,6 +208,7 @@ final class AppState {
     }
 
     func shutdown() {
+        automation.stop()
         disarm()
         engine.uninstallTap()
         focusMonitor.stop()
@@ -553,6 +574,5 @@ final class AppState {
 
 extension Notification.Name {
     static let cursorConfineOpenWindowPicker = Notification.Name("cursorConfineOpenWindowPicker")
-    static let cursorConfineOpenMain = Notification.Name("cursorConfineOpenMain")
     static let cursorConfineStartRegionPicker = Notification.Name("cursorConfineStartRegionPicker")
 }

@@ -6,46 +6,37 @@ struct CursorConfineApp: App {
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    @Environment(\.openWindow) private var openWindow
+
     var body: some Scene {
-        // Menu-bar entry point. Icon reflects current state.
-        MenuBarExtra {
-            MenuBarContent()
-                .environment(delegate.appState)
+        let state = delegate.appState
+        let action = openWindow
+        let _ = delegate.showMainWindow = {
+            NSApp.activate(ignoringOtherApps: true)
+            action(id: "main")
+        }
+
+        MenuBarExtra(isInserted: Binding(
+            get: { state.iconLocation.showsMenuBar },
+            set: { inserted in
+                // Dragging the status item away must leave a Dock entry.
+                if !inserted { state.iconLocation = .dock }
+            }
+        )) {
+            MenuBarContent().environment(state)
         } label: {
-            MenuBarLabel(appState: delegate.appState)
+            MenuBarLabel(appState: state)
         }
         .menuBarExtraStyle(.menu)
 
-        // Main settings/control window. WindowGroup auto-presents one window
-        // on launch (so the Dock-icon click reveals UI immediately), and the
-        // CommandGroup(replacing: .newItem) {} below disables Cmd-N so the user
-        // can't accidentally create extra copies.
-        WindowGroup("CursorConfine", id: "main") {
+        Window("CursorConfine", id: "main") {
             MainWindowView()
-                .environment(delegate.appState)
+                .environment(state)
                 .frame(minWidth: 720, minHeight: 520)
-                .background(MainWindowReopener())
         }
         .windowResizability(.contentMinSize)
-        .defaultLaunchBehavior(.presented)
+        .defaultLaunchBehavior(ProfileAutomation.isAutomaticLaunch ? .suppressed : .presented)
         .restorationBehavior(.disabled)
-        .commands {
-            CommandGroup(replacing: .newItem) {}
-        }
-    }
-}
-
-/// Hidden helper that lets AppDelegate ask SwiftUI to (re-)open the main
-/// window when the user clicks the Dock icon and no window exists. Lives in
-/// the WindowGroup scene so the openWindow environment is in scope.
-private struct MainWindowReopener: View {
-    @Environment(\.openWindow) private var openWindow
-    var body: some View {
-        Color.clear
-            .onReceive(NotificationCenter.default.publisher(for: .cursorConfineOpenMain)) { _ in
-                NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: "main")
-            }
     }
 }
 

@@ -25,11 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
+    var showMainWindow: (() -> Void)?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Regular activation policy = shows in Dock + Cmd-Tab. The user wants
-        // a visible "is it running" indicator, and the menu-bar icon stays
-        // there alongside.
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(appState.iconLocation.showsDock ? .regular : .accessory)
 
         let state = appState
         state.bootstrap()
@@ -52,26 +51,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.startRegionPicker() }
         }
-        NotificationCenter.default.addObserver(forName: .cursorConfineOpenMain,
-                                               object: nil, queue: .main) { _ in
+        if !ProfileAutomation.isAutomaticLaunch {
             NSApp.activate(ignoringOtherApps: true)
-            // Window scene "main" — re-show via openWindow not available here;
-            // we rely on the SwiftUI MenuBarExtra "Open Main Window" item.
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        appState.automation.refreshApproval()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         appState.shutdown()
     }
 
-    /// Clicking the Dock icon when no windows are open should open the main
-    /// window. Without this, Dock clicks are no-ops once the user closes the
-    /// last window.
+    // A profile launch can start without ever creating a window. This also
+    // handles re-opening from Finder or Raycast when the Dock icon is hidden.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            NotificationCenter.default.post(name: .cursorConfineOpenMain, object: nil)
-        }
-        return true
+        guard let showMainWindow else { return true }
+        showMainWindow()
+        return false
     }
 
     // MARK: - Overlays

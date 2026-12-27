@@ -146,6 +146,7 @@ struct ProfilesView: View {
 
 struct ProfileDetailView: View {
 
+    @Environment(AppState.self) private var appState
     @Binding var profile: Profile
 
     var body: some View {
@@ -177,6 +178,26 @@ struct ProfileDetailView: View {
                 }
                 Toggle("Auto-activate on focus", isOn: $profile.autoActivate)
                 Toggle("Enable overlay for this profile", isOn: $profile.enableOverlay)
+            }
+
+            Section {
+                Toggle("Start and quit with this app", isOn: Binding(
+                    get: { profile.startAndQuitWithApp == true },
+                    set: { profile.startAndQuitWithApp = $0 }
+                ))
+                .disabled(profile.startAndQuitWithApp != true &&
+                          (!profile.autoActivate || profile.bundleIdentifier.isEmpty || appState.homeMode != .profiles))
+                if let warning = appState.automation.warning {
+                    AutomationWarning(message: warning)
+                }
+            } header: {
+                Text("CursorConfine")
+            } footer: {
+                if appState.homeMode != .profiles || !profile.autoActivate || profile.bundleIdentifier.isEmpty {
+                    Text("Choose Profiles on Home, enter the app identifier and enable Auto-activate on focus.")
+                } else {
+                    Text("A background helper opens CursorConfine silently. CursorConfine quits three seconds after the last watched app closes. Switching apps only releases the cursor.")
+                }
             }
         }
         .formStyle(.grouped)

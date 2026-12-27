@@ -13,6 +13,31 @@ for anyone who's tired of overshooting window edges.
 
 ---
 
+## Start and quit with a game (1.0.3)
+
+Install CursorConfine in Applications. Under **General**, choose **Menu bar only**
+(the default), **Dock only**, or **Both**. Reopen settings from the menu bar
+or by opening the app again. Leave **Launch CursorConfine at login** off if
+the main app should only run alongside games.
+
+1. Choose **Home → Profiles** and select an existing profile.
+2. Enable **Auto-activate on focus** and **Start and quit with this app**.
+3. If prompted, allow the profile launcher in macOS Login Items & Extensions.
+
+The first enabled rule registers an embedded login item. It watches running app
+identifiers while the main app is closed, with no mouse event tap or window
+inspection. It launches its enclosing CursorConfine app in the background.
+The helper reads a list of selected bundle IDs in
+`~/Library/Application Support/CursorConfine/LaunchRules.json`.
+Disable all start/quit rules or choose a manual mode to unregister the helper.
+
+The League GameClient profile follows the match process, independently of
+the lobby. Switching apps releases confinement while keeping CursorConfine
+open. Once a watched app has run, the main app quits three seconds after
+the last watched app exits, even if CursorConfine was already open.
+Quitting manually during a game leaves it closed until a new watched app
+launches. Opening CursorConfine without a watched app lets you edit settings.
+
 ## Profiles mode in this fork
 
 Choose **Home → Confinement mode → Profiles**, then **Manage profiles…**.

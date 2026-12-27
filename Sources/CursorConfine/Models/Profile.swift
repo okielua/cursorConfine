@@ -14,6 +14,8 @@ struct Profile: Codable, Identifiable, Equatable, Hashable, Sendable {
     var rectangle: SavedRect?
     /// Whether this rule auto-engages on app focus.
     var autoActivate: Bool
+    /// Absent on upgrades. Only explicit opt-in enables the login helper.
+    var startAndQuitWithApp: Bool?
     /// Whether overlay/border should apply for this profile.
     var enableOverlay: Bool
 

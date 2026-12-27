@@ -30,6 +30,11 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 cp Info.plist "$APP_BUNDLE/Contents/Info.plist"
 
+HELPER="$APP_BUNDLE/Contents/Library/LoginItems/ProfileLauncher.app"
+mkdir -p "$HELPER/Contents/MacOS"
+cp "$BIN_PATH/ProfileLauncher" "$HELPER/Contents/MacOS/ProfileLauncher"
+cp ProfileLauncher.plist "$HELPER/Contents/Info.plist"
+
 # Drop in the compiled icon assets. AppIcon.icns is what Finder, the App
 # Switcher, and the initial Dock thumbnail use. The two PNGs ride along so
 # AppIconAppearance.swift can swap NSApp.applicationIconImage at runtime
@@ -47,16 +52,16 @@ echo "==> Signing"
 # breaks TCC trust on every rebuild because the cdhash changes.
 STABLE_IDENTITY="CursorConfine Dev"
 if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$STABLE_IDENTITY\""; then
-    SIGN_ARGS="--sign \"$STABLE_IDENTITY\""
-    echo "  using stable identity: $STABLE_IDENTITY"
-    codesign --force --deep --sign "$STABLE_IDENTITY" "$APP_BUNDLE"
+    IDENTITY="$STABLE_IDENTITY"
 else
-    echo "  using ad-hoc signing (run setup_signing_cert.sh to get stable TCC trust)"
-    codesign --force --deep --sign - "$APP_BUNDLE"
+    IDENTITY="-"
 fi
+# Sign nested code first so the outer seal references the final helper.
+codesign --force --sign "$IDENTITY" "$HELPER"
+codesign --force --sign "$IDENTITY" "$APP_BUNDLE"
 
 echo "==> Verifying signature"
-codesign --verify --verbose=2 "$APP_BUNDLE"
+codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
 echo ""
 echo "Built: $APP_BUNDLE"

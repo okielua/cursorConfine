@@ -1,5 +1,15 @@
 import Foundation
 import SwiftUI
+import ProfileSupport
+
+enum IconLocation: String, Codable, CaseIterable, Sendable {
+    case menuBar = "Menu bar only"
+    case dock = "Dock only"
+    case both = "Both"
+
+    var showsMenuBar: Bool { self != .dock }
+    var showsDock: Bool { self != .menuBar }
+}
 
 /// Codable RGBA color so we can persist user color choices without depending on NSColor archiving.
 struct ColorRGBA: Codable, Equatable, Hashable, Sendable {
@@ -56,6 +66,15 @@ struct Settings: Codable, Equatable, Sendable {
     var soundOnUnlock: Bool
     var notifyOnLock: Bool
     var notifyOnUnlock: Bool
+
+    var iconLocation: IconLocation?
+    var effectiveLocation: IconLocation { iconLocation ?? .menuBar }
+
+    var launchRules: LaunchRules {
+        guard homeMode == .profiles else { return LaunchRules([]) }
+        let watched = profiles.filter { $0.autoActivate && $0.startAndQuitWithApp == true }
+        return LaunchRules(Set(watched.map(\.bundleIdentifier)))
+    }
 
     var startAtLogin: Bool
     var autoStartConfinementOnLaunch: Bool

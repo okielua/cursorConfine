@@ -30,11 +30,19 @@ jobs:
         run: |
           codesign --verify --deep --strict --verbose=2 build/CursorConfine.app
           lipo -archs build/CursorConfine.app/Contents/MacOS/CursorConfine | grep -qw arm64
-          unzip -t dist/CursorConfine-1.0.2-arm64.zip
-          mv dist/CursorConfine-1.0.2-arm64.zip dist/CursorConfine-1.0.2-Profiles3-arm64.zip
+          unzip -t dist/CursorConfine-1.0.3-arm64.zip
+          ditto -x -k dist/CursorConfine-1.0.3-arm64.zip "$RUNNER_TEMP/verify"
+          app="$RUNNER_TEMP/verify/CursorConfine.app"
+          helper="$app/Contents/Library/LoginItems/ProfileLauncher.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --verify --strict --verbose=2 "$helper"
+          lipo -archs "$helper/Contents/MacOS/ProfileLauncher" | grep -qw arm64
+          test "$(plutil -extract CFBundleIdentifier raw "$helper/Contents/Info.plist")" = com.cursorconfine.app.ProfileLauncher
+          test "$(plutil -extract LSUIElement raw "$app/Contents/Info.plist")" = true
+          test "$(plutil -extract LSUIElement raw "$helper/Contents/Info.plist")" = true
       - uses: actions/upload-artifact@v4
         with:
-          name: CursorConfine-1.0.2-Profiles3-arm64
-          path: dist/CursorConfine-1.0.2-Profiles3-arm64.zip
+          name: CursorConfine-1.0.3-arm64
+          path: dist/CursorConfine-1.0.3-arm64.zip
           if-no-files-found: error
           retention-days: 30
