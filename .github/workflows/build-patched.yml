@@ -3,7 +3,7 @@ name: Build patched CursorConfine
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, fix/profiles-mode]
 
 permissions:
   contents: read
