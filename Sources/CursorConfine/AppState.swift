@@ -146,7 +146,7 @@ final class AppState {
     // MARK: - Bootstrap
 
     func bootstrap() {
-        Log.engine.info("CursorConfine 1.0.4")
+        Log.engine.info("CursorConfine 1.0.5")
         automation.start(settingsStore.settings)
         appIconAppearance.start()
 

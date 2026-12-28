@@ -146,4 +146,76 @@ final class AutomationTests: XCTestCase {
         XCTAssertTrue(session.shouldQuit(rules: rules, running: [game]))
         XCTAssertTrue(rules.shouldLaunch(previous: [LeagueClient.client], current: [LeagueClient.client, other]))
     }
+
+    func testRaycastLaunchWaitsForPlayAndIgnoresRiotAfterHandoff() {
+        let rules = clientSettings.launchRules
+        let client = LeagueClient.client
+        var session = ProfileSession(automatic: true)
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [client], now: 0))
+        // Raycast's initial League process exits before Riot is ready.
+        XCTAssertTrue(session.shouldQuit(rules: rules, running: [], now: 1))
+        XCTAssertEqual(session.exitDelay, .seconds(10))
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [], riotOpen: true, now: 5))
+        XCTAssertTrue(session.waitingForPlay)
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [], riotOpen: true, now: 180))
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [client], riotOpen: true, now: 181))
+        XCTAssertFalse(session.waitingForPlay)
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [client], riotOpen: false, now: 182))
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [client, game], now: 185))
+        XCTAssertTrue(session.shouldQuit(rules: rules, running: [], riotOpen: true, now: 200))
+        XCTAssertEqual(session.exitDelay, .seconds(3))
+    }
+
+    func testBootstrapCanDisappearBeforeFirstSnapshotAndCancellationStillQuits() {
+        let rules = clientSettings.launchRules
+        var session = ProfileSession(automatic: true)
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [], riotOpen: true, now: 0))
+        XCTAssertTrue(session.waitingForPlay)
+        XCTAssertTrue(session.shouldQuit(rules: rules, running: [], now: 100))
+        XCTAssertEqual(session.exitDelay, .seconds(10))
+        XCTAssertTrue(session.shouldQuit(rules: rules, running: [], now: 110))
+    }
+
+    func testClosingRiotImmediatelyAfterPlayAllowsTheLobbyToAppear() {
+        let rules = clientSettings.launchRules
+        var session = ProfileSession(automatic: true)
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [], riotOpen: true, now: 0))
+        XCTAssertTrue(session.shouldQuit(rules: rules, running: [], now: 1))
+        XCTAssertEqual(session.exitDelay, .seconds(10))
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [LeagueClient.ux], now: 9))
+        XCTAssertTrue(session.shouldQuit(rules: rules, running: [], riotOpen: true, now: 12))
+        XCTAssertEqual(session.exitDelay, .seconds(3))
+    }
+
+    func testRiotAloneCannotLaunchOrKeepOtherProfilesAlive() {
+        XCTAssertTrue(ProfileSession.isRiotLauncher(executable: "Riot Client", bundle: nil))
+        XCTAssertTrue(ProfileSession.isRiotLauncher(executable: "RiotClientUx", bundle: nil))
+        XCTAssertFalse(ProfileSession.isRiotLauncher(executable: "RiotClientServices", bundle: "com.riotgames.RiotClientUx"))
+        XCTAssertFalse(ProfileSession.isRiotLauncher(executable: "Riot Client Helper (Renderer)", bundle: nil))
+        XCTAssertFalse(clientSettings.launchRules.shouldLaunch(previous: [], current: ["com.riotgames.RiotClientUx"]))
+        var manual = ProfileSession(automatic: false)
+        XCTAssertFalse(manual.shouldQuit(rules: clientSettings.launchRules, running: [], riotOpen: true))
+        XCTAssertFalse(manual.waitingForPlay)
+        var matchOnly = ProfileSession(automatic: true)
+        XCTAssertTrue(matchOnly.shouldQuit(rules: LaunchRules([game]), running: [], riotOpen: true))
+        XCTAssertEqual(matchOnly.exitDelay, .seconds(3))
+    }
+
+    func testBriefUxProcessIsNotAnEstablishedLobby() {
+        var session = ProfileSession(automatic: true)
+        let rules = clientSettings.launchRules
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [LeagueClient.ux], now: 0))
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [], riotOpen: true, now: 0.5))
+        XCTAssertTrue(session.waitingForPlay)
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [LeagueClient.ux], riotOpen: true, now: 15))
+        XCTAssertTrue(session.shouldQuit(rules: rules, running: [], riotOpen: true, now: 60))
+    }
+
+    func testDirectLobbyExitWithRiotOpenAndNoUxAlias() {
+        var session = ProfileSession(automatic: true)
+        let rules = clientSettings.launchRules
+        XCTAssertFalse(session.shouldQuit(rules: rules, running: [LeagueClient.client], riotOpen: true, now: 0))
+        XCTAssertTrue(session.shouldQuit(rules: rules, running: [], riotOpen: true, now: 60))
+        XCTAssertEqual(session.exitDelay, .seconds(3))
+    }
 }

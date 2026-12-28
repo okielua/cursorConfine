@@ -28,8 +28,12 @@ public extension LaunchRules {
         for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
             let bundle = app.bundleIdentifier
             if let bundle { ids.insert(bundle) }
-            if LeagueClient.matches(bundle: bundle, executable: app.executableURL?.lastPathComponent) {
+            let executable = app.executableURL?.lastPathComponent
+            if LeagueClient.matches(bundle: bundle, executable: executable) {
                 ids.insert(LeagueClient.client)
+                if executable?.lowercased() == "leagueclientux" || bundle?.lowercased() == LeagueClient.ux.lowercased() {
+                    ids.insert(LeagueClient.ux)
+                }
             }
         }
         return ids

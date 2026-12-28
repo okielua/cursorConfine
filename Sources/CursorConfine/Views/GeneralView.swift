@@ -62,7 +62,7 @@ struct GeneralView: View {
                         }
                     }
                     if settings.settings.startupProfiles.contains(where: { $0.followsLobby }) {
-                        LabeledContent("League client", value: appState.automation.clientRunning ? "Detected" : "Waiting for client")
+                        LabeledContent("League client", value: appState.automation.clientStatus)
                     }
                     Text("Leave Launch at login off to run CursorConfine only with these apps. The profile helper starts at login separately.")
                         .font(.callout).foregroundStyle(.secondary)

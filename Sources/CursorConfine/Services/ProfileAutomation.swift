@@ -3,19 +3,68 @@ import Observation
 import ProfileSupport
 import ServiceManagement
 
-/// Tracks process lifetimes separately from focus. A manual launch for editing
-/// settings can stay open until a watched app actually runs.
+/// The League shortcut can run LeagueClient briefly, then leave only the
+/// Riot Play screen. That gap is part of startup, not the end of a session.
 struct ProfileSession {
+    private enum LeaguePhase { case idle, starting, waiting, connected }
+    private var phase: LeaguePhase = .idle
     private var hasRun: Bool
+    private var firstAutomaticSnapshot: Bool
+    private var firstClientTime: TimeInterval?
+    private var sawClientUI = false
 
-    init(automatic: Bool) { hasRun = automatic }
+    init(automatic: Bool) {
+        hasRun = automatic
+        firstAutomaticSnapshot = automatic
+    }
 
-    mutating func shouldQuit(rules: LaunchRules, running: Set<String>) -> Bool {
+    var waitingForPlay: Bool { phase == .waiting }
+    var exitDelay: Duration { phase == .waiting ? .seconds(10) : .seconds(3) }
+
+    /// RiotClientServices may outlive both windows. Only the interactive
+    /// launcher can hold an already-started League session open before Play.
+    static func isRiotLauncher(executable: String?, bundle: String?) -> Bool {
+        let name = executable?.lowercased()
+        if name == "riotclientservices" { return false }
+        if name == "riot client" || name == "riotclientux" { return true }
+        return name == nil && bundle?.lowercased() == "com.riotgames.riotclientux"
+    }
+
+    mutating func shouldQuit(rules: LaunchRules, running: Set<String>,
+                             riotOpen: Bool = false,
+                             now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         guard !rules.identifiers.isEmpty else { return false }
-        if !rules.identifiers.isDisjoint(with: running) {
+        let watchedAppRunning = !rules.identifiers.isDisjoint(with: running)
+        defer { firstAutomaticSnapshot = false }
+
+        if rules.identifiers.isSuperset(of: LeagueClient.identifiers) {
+            let clientPresent = !running.isDisjoint(with: LeagueClient.identifiers)
+            if clientPresent {
+                if firstClientTime == nil { firstClientTime = now }
+                // Don't treat a fleeting UI process during bootstrap as a lobby.
+                if running.contains(LeagueClient.ux) { sawClientUI = true }
+                if phase == .waiting {
+                    phase = .connected
+                } else if phase == .idle {
+                    phase = .starting
+                }
+            } else if phase == .starting {
+                // A direct launch can skip Riot entirely. Some installations
+                // expose only the client binary, so allow longer in that case.
+                let elapsed = now - (firstClientTime ?? now)
+                phase = elapsed >= (sawClientUI ? 3 : 10) ? .connected : .waiting
+            } else if phase == .idle && firstAutomaticSnapshot && !watchedAppRunning {
+                // A short-lived bootstrap process can exit before the main
+                // app receives its first NSWorkspace snapshot.
+                phase = .waiting
+            }
+        }
+
+        if watchedAppRunning {
             hasRun = true
             return false
         }
+        if waitingForPlay && riotOpen { return false }
         return hasRun
     }
 }
@@ -32,6 +81,11 @@ final class ProfileAutomation {
     @ObservationIgnored private var activation: NSObjectProtocol?
     private(set) var helperRunning = false
     private(set) var clientRunning = false
+    private(set) var waitingForPlay = false
+    var clientStatus: String {
+        if clientRunning { return "Detected" }
+        return waitingForPlay ? "Waiting for Play in Riot" : "Waiting for client"
+    }
     private(set) var warning: String?
     private(set) var needsApproval = false
 
@@ -120,29 +174,35 @@ final class ProfileAutomation {
         }
     }
 
-    private var running: Set<String> {
-        LaunchRules.runningIdentifiers()
-    }
-
-    private func checkRunningApps() {
-        let current = running
+    private func readyToQuit() -> Bool {
+        let current = LaunchRules.runningIdentifiers()
         helperRunning = current.contains(LaunchRules.helperID)
         clientRunning = !current.isDisjoint(with: LeagueClient.identifiers)
         let activeRules = rules
-        guard session.shouldQuit(rules: activeRules, running: current) else {
+        let riotOpen = !clientRunning && activeRules.identifiers.isSuperset(of: LeagueClient.identifiers)
+            && NSWorkspace.shared.runningApplications.contains { app in
+                !app.isTerminated && ProfileSession.isRiotLauncher(
+                    executable: app.executableURL?.lastPathComponent, bundle: app.bundleIdentifier)
+            }
+        let quit = session.shouldQuit(rules: activeRules, running: current, riotOpen: riotOpen)
+        waitingForPlay = session.waitingForPlay && riotOpen
+        return quit
+    }
+
+    private func checkRunningApps() {
+        guard readyToQuit() else {
             quitTask?.cancel()
             quitTask = nil
             return
         }
         guard quitTask == nil else { return }
-        // Allow a short process handoff, then check again before quitting.
+        let delay = session.exitDelay
         quitTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .seconds(3)) }
+            do { try await Task.sleep(for: delay) }
             catch { return }
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             self.quitTask = nil
-            let snapshot = self.running
-            guard self.session.shouldQuit(rules: self.rules, running: snapshot) else { return }
+            guard self.readyToQuit() else { return }
             NSApp.terminate(nil)
         }
     }

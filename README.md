@@ -13,7 +13,7 @@ for anyone who's tired of overshooting window edges.
 
 ---
 
-## Start and quit with a game (1.0.4)
+## Start and quit with a game (1.0.5)
 
 Install CursorConfine in Applications. Under **General**, choose **Menu bar only**
 (the default), **Dock only**, or **Both**. Reopen settings from the menu bar
@@ -33,8 +33,11 @@ Disable all start/quit rules or choose a manual mode to unregister the helper.
 
 For League, keep the GameClient profile and select **League client** under
 **Start and quit with**. This is the default for existing opted-in League
-profiles. Only the League lobby client starts and keeps CursorConfine open.
-Matches still control the cursor lock. The Riot launcher alone does nothing.
+profiles. Opening League through Raycast can briefly start the client before
+Riot shows Play. CursorConfine stays open on that screen. If the launcher
+disappears during startup it checks again after ten seconds. After the lobby
+opens, quitting League ends the session even if Riot stays open. Starting Riot
+alone does not trigger CursorConfine. Only a focused match locks the cursor.
 If you enable League’s “Close client during game” option, choose **Match only**
 instead or keep the client open. Check **General** for the helper and client
 status. Switching apps releases confinement while keeping CursorConfine open. Once a watched app has run, the main app quits three seconds after

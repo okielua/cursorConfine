@@ -206,7 +206,7 @@ struct ProfileDetailView: View {
                 if appState.homeMode != .profiles || !profile.autoActivate || profile.bundleIdentifier.isEmpty {
                     Text("Choose Profiles on Home, enter the app identifier and enable Auto-activate on focus.")
                 } else if profile.followsLobby && profile.startAndQuitWithApp == true {
-                    Text("CursorConfine runs from client launch until the client quits. The cursor stays free in the lobby and locks only in a focused match.")
+                    Text("CursorConfine stays open while you press Play in Riot and quits when you exit the League client. The cursor only locks in a focused match.")
                 } else {
                     Text("A background helper opens CursorConfine silently. CursorConfine quits three seconds after the last watched app closes. Switching apps only releases the cursor.")
                 }
