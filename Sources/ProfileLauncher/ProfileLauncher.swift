@@ -6,6 +6,7 @@ import ProfileSupport
 @MainActor
 final class ProfileLauncher: NSObject, NSApplicationDelegate {
     private var observation: NSKeyValueObservation?
+    private var activation: NSObjectProtocol?
     private var previous: Set<String> = []
     private var starting = false
 
@@ -17,6 +18,12 @@ final class ProfileLauncher: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Some apps publish their bundle ID after joining runningApplications.
+        activation = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.checkApplications() }
+        }
         observation = NSWorkspace.shared.observe(\.runningApplications, options: [.initial, .new]) {
             [weak self] _, _ in
             Task { @MainActor in self?.checkApplications() }
@@ -25,7 +32,7 @@ final class ProfileLauncher: NSObject, NSApplicationDelegate {
 
     private func checkApplications() {
         let workspace = NSWorkspace.shared
-        let current = Set(workspace.runningApplications.filter { !$0.isTerminated }.compactMap(\.bundleIdentifier))
+        let current = LaunchRules.runningIdentifiers()
         let old = previous
         previous = current
         guard !starting, !current.contains(LaunchRules.mainID), !current.isSubset(of: old),

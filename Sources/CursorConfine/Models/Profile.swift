@@ -16,6 +16,15 @@ struct Profile: Codable, Identifiable, Equatable, Hashable, Sendable {
     var autoActivate: Bool
     /// Absent on upgrades. Only explicit opt-in enables the login helper.
     var startAndQuitWithApp: Bool?
+    /// Existing opted-in League profiles follow the lobby on upgrade.
+    var followLeagueClient: Bool?
+
+    var isLeagueGame: Bool { bundleIdentifier == WindowSelection.leagueGameBundleIdentifier }
+    var followsLobby: Bool { isLeagueGame && followLeagueClient != false }
+    var startupLabel: String {
+        if followsLobby { return "League client" }
+        return isLeagueGame ? "League match" : name
+    }
     /// Whether overlay/border should apply for this profile.
     var enableOverlay: Bool
 

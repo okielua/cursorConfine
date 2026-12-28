@@ -187,6 +187,16 @@ struct ProfileDetailView: View {
                 ))
                 .disabled(profile.startAndQuitWithApp != true &&
                           (!profile.autoActivate || profile.bundleIdentifier.isEmpty || appState.homeMode != .profiles))
+                if profile.isLeagueGame && profile.startAndQuitWithApp == true {
+                    Picker("Start and quit with", selection: Binding(
+                        get: { profile.followsLobby },
+                        set: { profile.followLeagueClient = $0 }
+                    )) {
+                        Text("League client").tag(true)
+                        Text("Match only").tag(false)
+                    }
+                    .pickerStyle(.menu)
+                }
                 if let warning = appState.automation.warning {
                     AutomationWarning(message: warning)
                 }
@@ -195,6 +205,8 @@ struct ProfileDetailView: View {
             } footer: {
                 if appState.homeMode != .profiles || !profile.autoActivate || profile.bundleIdentifier.isEmpty {
                     Text("Choose Profiles on Home, enter the app identifier and enable Auto-activate on focus.")
+                } else if profile.followsLobby && profile.startAndQuitWithApp == true {
+                    Text("CursorConfine runs from client launch until the client quits. The cursor stays free in the lobby and locks only in a focused match.")
                 } else {
                     Text("A background helper opens CursorConfine silently. CursorConfine quits three seconds after the last watched app closes. Switching apps only releases the cursor.")
                 }

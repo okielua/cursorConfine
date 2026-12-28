@@ -37,6 +37,14 @@ public struct LaunchRules: Codable, Equatable, Sendable {
     /// Only react to a new watched app. Quitting CursorConfine manually must
     /// not instantly reopen it while the game is still running.
     public func shouldLaunch(previous: Set<String>, current: Set<String>) -> Bool {
-        !current.contains(Self.mainID) && !identifiers.isDisjoint(with: current.subtracting(previous))
+        guard !current.contains(Self.mainID) else { return false }
+        var started = current.subtracting(previous)
+        // The client can recreate its UI after a match. If its other process
+        // stayed alive, respect a manual Quit for the rest of that session.
+        if identifiers.isSuperset(of: LeagueClient.identifiers),
+           !previous.isDisjoint(with: LeagueClient.identifiers) {
+            started.subtract(LeagueClient.identifiers)
+        }
+        return !identifiers.isDisjoint(with: started)
     }
 }

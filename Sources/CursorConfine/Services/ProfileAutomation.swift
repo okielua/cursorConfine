@@ -29,6 +29,9 @@ final class ProfileAutomation {
     private var session = ProfileSession(automatic: false)
     @ObservationIgnored private var applications: NSKeyValueObservation?
     @ObservationIgnored private var quitTask: Task<Void, Never>?
+    @ObservationIgnored private var activation: NSObjectProtocol?
+    private(set) var helperRunning = false
+    private(set) var clientRunning = false
     private(set) var warning: String?
     private(set) var needsApproval = false
 
@@ -44,9 +47,20 @@ final class ProfileAutomation {
     func stop() {
         quitTask?.cancel()
         applications = nil
+        if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
+        activation = nil
     }
 
-    func retry() { configure(rules, automatic: false) }
+    func retry() {
+        if helper.status == .enabled && !rules.identifiers.isEmpty && !helperRunning {
+            do { try helper.unregister() }
+            catch {
+                warning = "Couldn’t restart the profile helper. \(error.localizedDescription)"
+                return
+            }
+        }
+        configure(rules, automatic: false)
+    }
 
     func reviewLoginItems() { SMAppService.openSystemSettingsLoginItems() }
 
@@ -95,6 +109,11 @@ final class ProfileAutomation {
             }
         }
         guard !next.identifiers.isEmpty else { return }
+        activation = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.checkRunningApps() }
+        }
         applications = NSWorkspace.shared.observe(\.runningApplications, options: [.initial, .new]) {
             [weak self] _, _ in
             Task { @MainActor in self?.checkRunningApps() }
@@ -102,11 +121,15 @@ final class ProfileAutomation {
     }
 
     private var running: Set<String> {
-        Set(NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }.compactMap(\.bundleIdentifier))
+        LaunchRules.runningIdentifiers()
     }
 
     private func checkRunningApps() {
-        guard session.shouldQuit(rules: rules, running: running) else {
+        let current = running
+        helperRunning = current.contains(LaunchRules.helperID)
+        clientRunning = !current.isDisjoint(with: LeagueClient.identifiers)
+        let activeRules = rules
+        guard session.shouldQuit(rules: activeRules, running: current) else {
             quitTask?.cancel()
             quitTask = nil
             return

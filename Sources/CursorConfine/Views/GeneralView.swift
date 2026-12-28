@@ -43,14 +43,27 @@ struct GeneralView: View {
                 }
                 Toggle("Automatically arm manual modes on launch",
                        isOn: $settings.settings.autoStartConfinementOnLaunch)
-                let names = settings.settings.profiles.filter {
-                    $0.startAndQuitWithApp == true && settings.settings.launchRules.identifiers.contains($0.bundleIdentifier) && $0.autoActivate
-                }.map(\.name)
+                let names = settings.settings.startupProfiles.map(\.startupLabel)
                 if names.isEmpty {
                     Text("To run only with a game, enable “Start and quit with this app” in its profile.")
                         .font(.callout).foregroundStyle(.secondary)
                 } else {
                     LabeledContent("Start and quit with", value: names.joined(separator: ", "))
+                    LabeledContent("Profile helper") {
+                        if appState.automation.helperRunning {
+                            Label("Running", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else if appState.automation.warning == nil {
+                            HStack {
+                                Text("Not running").foregroundStyle(.orange)
+                                Button("Restart helper") { appState.automation.retry() }
+                            }
+                        } else {
+                            Text("Not running")
+                        }
+                    }
+                    if settings.settings.startupProfiles.contains(where: { $0.followsLobby }) {
+                        LabeledContent("League client", value: appState.automation.clientRunning ? "Detected" : "Waiting for client")
+                    }
                     Text("Leave Launch at login off to run CursorConfine only with these apps. The profile helper starts at login separately.")
                         .font(.callout).foregroundStyle(.secondary)
                 }

@@ -17,7 +17,7 @@ struct AboutView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
-            Text("Version 1.0.3 (Profile automation)")
+            Text("Version 1.0.4 (League client startup)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

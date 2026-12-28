@@ -70,10 +70,23 @@ struct Settings: Codable, Equatable, Sendable {
     var iconLocation: IconLocation?
     var effectiveLocation: IconLocation { iconLocation ?? .menuBar }
 
+    var startupProfiles: [Profile] {
+        guard homeMode == .profiles else { return [] }
+        return profiles.filter {
+            $0.autoActivate && $0.startAndQuitWithApp == true && !$0.bundleIdentifier.isEmpty
+        }
+    }
+
     var launchRules: LaunchRules {
-        guard homeMode == .profiles else { return LaunchRules([]) }
-        let watched = profiles.filter { $0.autoActivate && $0.startAndQuitWithApp == true }
-        return LaunchRules(Set(watched.map(\.bundleIdentifier)))
+        var targets = Set<String>()
+        for profile in startupProfiles {
+            if profile.followsLobby {
+                targets.formUnion(LeagueClient.identifiers)
+            } else {
+                targets.insert(profile.bundleIdentifier)
+            }
+        }
+        return LaunchRules(targets)
     }
 
     var startAtLogin: Bool
